@@ -7,11 +7,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from .common import BASE, Problem, require
-from .process import invoke
+from .common import Problem, require
+from .process import ZSH_BRIDGE, InvocationError, invoke
 
 NAMES = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
-BRIDGE = BASE / "engine/zsh_bridge.zsh"
 HELP_TIMEOUT = 12
 
 
@@ -47,8 +46,8 @@ def find_zsh(configured=""):
 def command(shell, driver, operation="run"):
     require(driver in NAMES, "지원하지 않는 CLI입니다.")
     require(operation in ("check", "help", "run"), "실행 방식을 확인하세요.")
-    require(BRIDGE.is_file(), "Zsh 연결 스크립트가 없습니다. Git 작업 트리를 확인하세요.")
-    return [shell, "-fi", "+m", BRIDGE.as_posix(), operation, NAMES[driver]]
+    require(ZSH_BRIDGE.is_file(), "Zsh 연결 스크립트가 없습니다. Git 작업 트리를 확인하세요.")
+    return [shell, "-fi", "+m", ZSH_BRIDGE.as_posix(), operation, NAMES[driver]]
 
 
 def _probe(argv, stdin="", marker=None, timeout=HELP_TIMEOUT):
@@ -69,14 +68,55 @@ def _probe(argv, stdin="", marker=None, timeout=HELP_TIMEOUT):
         )
 
 
+class ShellCheckError(Problem):
+    """Only fixed stage names and advice may leave the D0 check."""
+
+
 def check_shell(shell):
-    # Empty --tools, quoted JSON, non-ASCII paths and stdin must survive the native/MSYS boundary.
-    value = '{"text":"한글 a b"}'
-    raw = _probe(command(shell, "codex", "check") + ["", value], "입력 확인\n")
-    require(
-        raw == f"2::{value}\n입력 확인\n",
-        "Zsh 초기화 출력, 인수 또는 UTF-8 표준 입력을 확인하세요.",
-    )
+    # Separate the empty --tools value, JSON quotes, Unicode and stdin.
+    args = ["", '{"text":"a b"}', "한글"]
+    stdin = "입력 확인"
+    if not ZSH_BRIDGE.is_file():
+        raise ShellCheckError("BRIDGE · Git에서 engine/zsh_bridge.zsh 파일을 확인하세요.")
+    try:
+        raw = _probe(command(shell, "codex", "check") + args, stdin + "\n")
+    except InvocationError as exc:
+        if exc.reason == "timeout":
+            raise ShellCheckError(
+                f"TIMEOUT · Zsh 초기화와 입출력이 {HELP_TIMEOUT}초를 넘었습니다."
+            ) from None
+        if exc.reason == "start":
+            raise ShellCheckError("START · Zsh 실행 파일과 실행 권한을 확인하세요.") from None
+        advice = {
+            116: "STDIN · Zsh에서 표준 입력 한 줄을 읽지 못했습니다.",
+            117: "ARGV · Windows에서 전달한 인수의 개수나 형식이 달라졌습니다.",
+            118: "ZSHENV · .zshenv가 실패 상태로 끝났습니다. 마지막 명령을 확인하세요.",
+            119: "ZSHRC · .zshrc가 실패 상태로 끝났습니다. 마지막 명령을 확인하세요.",
+            120: "HOME · ZDOTDIR 또는 HOME에 절대 경로가 필요합니다.",
+            121: "CWD · 초기화 후 원래 작업 폴더로 돌아갈 수 없습니다.",
+        }
+        raise ShellCheckError(
+            advice.get(exc.returncode, f"EXIT · Zsh가 코드 {exc.returncode}로 종료됐습니다.")
+        ) from None
+    if not raw:
+        raise ShellCheckError("NO_OUTPUT · Zsh가 점검 결과를 출력하지 않았습니다.")
+    if not raw.startswith("conductor:check\n") or not raw.endswith("\nconductor:end\n"):
+        raise ShellCheckError("OUTPUT · Zsh의 시작·종료 출력이나 표준 출력 설정을 확인하세요.")
+    fields = raw.split("\n")[1:-2]
+    if len(fields) != 4:
+        raise ShellCheckError("ARGV · Zsh에서 받은 인수나 출력 줄 수가 다릅니다.")
+    for value, expected, hint in zip(
+        fields,
+        [*args, stdin],
+        (
+            "EMPTY · 빈 인수가 유지되지 않았습니다.",
+            "JSON · JSON 따옴표나 공백이 달라졌습니다.",
+            "UTF8 · 한글 인수가 달라졌습니다.",
+            "STDIN · 표준 입력의 한글 또는 줄바꿈이 달라졌습니다.",
+        ),
+    ):
+        if value != expected:
+            raise ShellCheckError(hint)
 
 
 def inspect_cli(shell, driver, resume=False, *, marker=None, timeout=HELP_TIMEOUT):

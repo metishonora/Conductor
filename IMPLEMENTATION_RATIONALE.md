@@ -2,6 +2,14 @@
 
 기준 커밋은 `c4ed001`입니다. 대화 화면과 작업 기록 형식을 유지하고 실행 경로를 추가했습니다.
 
+## D0 실패 진단 보완
+
+`109b29d`는 초기화 실패와 인수 손상에 같은 메시지를 표시했습니다. `KSH_ARRAYS`를 켜면 검사 코드만 배열의 첫 번째 위치를 다르게 해석하는 문제도 재현했습니다. [Zsh 배열 옵션](https://zsh.sourceforge.io/Doc/Release/Options.html)을 고려해 진단과 실행에서 같은 인수 배열 전체를 전달합니다. 초기화 파일이 실패 상태로 끝나면 계속 중단합니다. [실패 코드](ZSH.md#d0에서-멈추는-경우)는 초기화·입출력·인수 문제를 구분하고 원문을 노출하지 않습니다.
+
+[Python의 Windows 명령행 변환](https://docs.python.org/3/library/subprocess.html#converting-an-argument-sequence-to-a-string-on-windows)과 셸의 파싱 방식에 의존하는 부분을 줄였습니다. Windows에서 Conductor의 Zsh 브리지로 보내는 CLI 인수에만 접두사와 UTF-8 퍼센트 인코딩을 사용합니다. Zsh는 개수와 문법을 확인하고 내장 `printf`로 한 번 복원합니다. 문자열을 명령으로 재해석하지 않으며 프롬프트는 계속 표준 입력으로 보냅니다. 직접 실행 경로와 사용자 초기화 파일은 건드리지 않습니다. 실제 Windows의 실패 원인은 새 진단 결과가 필요합니다.
+
+## 최초 구현
+
 - **실행 경로** — 셸 별칭이나 함수가 경유 서버 설정, 실행 옵션, 런처를 구성할 수 있습니다. [Zsh 브리지](engine/zsh_bridge.zsh)는 초기화가 끝난 뒤 고정된 세 명령 중 하나를 별칭·함수로 확인합니다. 인수 배열과 표준 입력을 분리하고, 별칭을 찾지 못하면 실행을 중단합니다.
 - **옵션** — [실행 어댑터](engine/launch.py)가 Codex의 신규 실행과 재개 도움말을 각각 읽습니다. 전용 옵션이 없으면 해당 호출에만 `model_reasoning_effort`, `memories.use_memories=false`, `web_search="disabled"` 설정을 전달합니다. 메모리와 검색 설정은 독립 리뷰에만 사용합니다. `--ephemeral`과 읽기 전용 샌드박스는 유지합니다. [Codex 설정 문서](https://developers.openai.com/codex/config-reference/)를 참고했습니다.
 - **대화와 재개** — [Claude Code](https://code.claude.com/docs/en/cli-reference)의 비대화형 코디네이터와 [Antigravity](https://antigravity.google/docs/cli/headless/)의 스트림 입력 및 명시적 대화 ID를 기존 응답 검사와 연결했습니다. Antigravity는 별도 활성화가 필요합니다.

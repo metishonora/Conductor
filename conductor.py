@@ -10,6 +10,7 @@ from pathlib import Path
 
 from engine import dashboard, launch, records, runner
 from engine.common import BASE, ROLES, Problem, decode, encode, read_text, require
+from engine.process import native_argv
 from engine.settings import Settings
 
 # The coordinator may write plan files, but never module code or the shared records.
@@ -176,9 +177,8 @@ def main(argv=None):
             config.preflight(b["mode"], args.live, request)
         exe = config.command("claude")
         launch.preflight(config, exe, "claude", None, interactive=True, schema=False)
-        return subprocess.call(
-            exe + ["--model", request["model"], "--effort", request["effort"], *GUARD], cwd=root
-        )
+        cmd = exe + ["--model", request["model"], "--effort", request["effort"], *GUARD]
+        return subprocess.call(native_argv(cmd), cwd=root)
     elif action in {"plan", "decide"}:
         with records.transaction(root) as (b, ds):
             if action == "plan":

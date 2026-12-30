@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from test_workflow import cli
 
-from engine import launch, records, runner
+from engine import launch, process, records, runner
 from engine.common import BASE, Problem, atomic, read_text
 from engine.desk import Desk
 
@@ -78,6 +78,46 @@ agy() { cd_fixture agy --wrapper-option "$@"; }
 
 
 class Options(unittest.TestCase):
+    def test_d0_faults_are_distinct_and_redacted(self):
+        ok = 'conductor:check\n\n{"text":"a b"}\n한글\n입력 확인\nconductor:end\n'
+        cases = {
+            "NO_OUTPUT": "",
+            "OUTPUT": "SYNTHETIC\n" + ok,
+            "ARGV": ok.replace("\n\n", "\n"),
+            "EMPTY": ok.replace("\n\n", "\nSYNTHETIC\n"),
+            "JSON": ok.replace('"', ""),
+            "UTF8": ok.replace("한글", "??"),
+            "STDIN": ok.replace("입력 확인", "SYNTHETIC"),
+        }
+        for code, raw in cases.items():
+            with self.subTest(code=code), patch.object(launch, "_probe", return_value=raw):
+                with self.assertRaisesRegex(launch.ShellCheckError, "^" + code + " ·") as error:
+                    launch.check_shell("zsh")
+                self.assertNotIn("SYNTHETIC", str(error.exception))
+        for reason in ("start", "timeout"):
+            exc = process.InvocationError("SYNTHETIC", reason)
+            with patch.object(launch, "_probe", side_effect=exc):
+                with self.assertRaisesRegex(launch.ShellCheckError, "^" + reason.upper()) as error:
+                    launch.check_shell("zsh")
+                self.assertNotIn("SYNTHETIC", str(error.exception))
+
+    def test_windows_only_encodes_bridge_arguments(self):
+        direct = ["claude.exe", "-p", "--tools", "", "--json-schema", '{"text":"한글"}']
+        bridge = launch.command("zsh.exe", "claude") + direct[1:]
+        with patch.object(process, "os") as host:
+            host.name = "nt"
+            self.assertEqual(process.native_argv(direct), direct)
+            wrapped = process.native_argv(bridge)
+            self.assertEqual(wrapped[:6], bridge[:6])
+            self.assertEqual(wrapped[6:8], ["--encoded", "5"])
+            self.assertEqual(wrapped[10], "x")
+            for token in wrapped[8:]:
+                self.assertRegex(token, r"^x[a-zA-Z0-9_.%~-]*$")
+            with self.assertRaises(Problem):
+                process.native_argv(bridge + ["bad\0value"])
+            host.name = "posix"
+            self.assertEqual(process.native_argv(bridge), bridge)
+
     def test_no_silent_loss_of_effort_or_review_protection(self):
         self.assertEqual(
             launch.codex_options({"--effort", "--no-read-memories", "--web-search"}, "high", True),
@@ -263,15 +303,73 @@ class Shell(unittest.TestCase):
         )
         self.assertIn("DOCTOR OK", self.doctor())
 
+    def test_d0_profile_short_circuit_and_empty_exit(self):
+        atomic(self.rc, "exit 0\n")
+        self.assertIn("D0 X · NO_OUTPUT", self.doctor(code=1))
+        atomic(self.home / ".zshenv", "print SYNTHETIC >&2\nreturn 1\n")
+        out = self.doctor(code=1)
+        self.assertIn("D0 X · ZSHENV", out)
+        self.assertNotIn("D1 ", out)
+        self.assertFalse(self.trace.exists())
+
+    def test_d0_uses_actual_argument_expansion_despite_ksh_arrays(self):
+        atomic(self.rc, RC + "setopt ksharrays\n")
+        self.assertIn("DOCTOR OK", self.doctor())
+        with patch.object(process, "native_argv", process.encode_bridge_args):
+            launch.check_shell(ZSH)
+            self.assertEqual(launch.inspect_cli(ZSH, "codex")[0], "alias")
+
+    def test_windows_argument_roundtrip_and_unmodified_stdin(self):
+        atomic(
+            self.rc,
+            r"""codex() {
+  builtin printf '%s\0' "$@"
+  cat
+}
+""",
+        )
+        args = [
+            "",
+            '{"name":"한글 공백 & 😀","a":[1,2]}',
+            "100%20%00",
+            r"\x41\c",
+            "x\n\n",
+            '"',
+            "C:\\한글 폴더\\file\\",
+            "$(touch SHOULD_NOT_EXIST)",
+            "Edit(/work/**)",
+            "~user",
+            "-",
+        ]
+        cmd = process.encode_bridge_args(launch.command(ZSH, "codex") + args)
+        payload = b"same stdin\n"
+        p = subprocess.run(
+            cmd, check=False, cwd=self.home, input=payload, capture_output=True, timeout=8
+        )
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, b"".join(x.encode() + b"\0" for x in args) + payload)
+        self.assertFalse((self.home / "SHOULD_NOT_EXIST").exists())
+
+    def test_malformed_windows_tokens_stop_before_profile(self):
+        atomic(self.rc, 'print -r bad > "$CD_TEST_DIR/invoked"\n')
+        prefix = launch.command(ZSH, "codex", "check") + ["--encoded"]
+        for bad in [["2", "x"], ["1", "x%2"], ["1", "x%00"], ["1", "x\\c"], ["1", "x%QQ"]]:
+            with self.subTest(bad=bad):
+                p = subprocess.run(
+                    prefix + bad, check=False, cwd=self.home, input=b"", capture_output=True, timeout=8
+                )
+                self.assertEqual(p.returncode, 117)
+        self.assertFalse(self.trace.exists())
+
     def test_startup_failure_blocks_even_an_existing_alias(self):
         atomic(self.rc, RC + "return 1\n")
-        self.assertIn("D0 X", self.doctor(code=1))
+        self.assertIn("D0 X · ZSHRC", self.doctor(code=1))
         self.assertEqual(runner.run_one(self.root, "T01", live=True)["state"], "failed")
         self.assertFalse(self.trace.exists())
 
     def test_relative_dot_directory_is_rejected(self):
         with patch.dict(os.environ, ZDOTDIR="."):
-            self.assertIn("D0 X", self.doctor(code=1))
+            self.assertIn("D0 X · HOME", self.doctor(code=1))
 
     def test_config_roles_and_unapproved_status(self):
         atomic(self.config, self.cfg.replace("approved = true", "approved = false"))
@@ -294,7 +392,7 @@ class Shell(unittest.TestCase):
         atomic(self.config, "SYNTHETIC = 'do not print'")
         self.assertIn("D5 X", self.doctor("-w", str(self.root), code=1))
         atomic(self.rc, "print SYNTHETIC >&2\nexit 81\n")
-        self.assertIn("D0 X", self.doctor(code=1))
+        self.assertIn("D0 X · EXIT · Zsh가 코드 81", self.doctor(code=1))
 
     def test_argv_are_not_reparsed_and_profile_cannot_consume_input(self):
         atomic(
