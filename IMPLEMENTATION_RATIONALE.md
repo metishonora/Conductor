@@ -1,3 +1,14 @@
+# Phase 2.3.1 · 사내 CLI 실행
+
+기준 커밋은 `c4ed001`입니다. 대화 화면과 작업 기록 형식을 유지하고 실행 경로를 추가했습니다.
+
+- **실행 경로** — 셸 별칭이나 함수가 경유 서버 설정, 실행 옵션, 런처를 구성할 수 있습니다. [Zsh 브리지](engine/zsh_bridge.zsh)는 초기화가 끝난 뒤 고정된 세 명령 중 하나를 별칭·함수로 확인합니다. 인수 배열과 표준 입력을 분리하고, 별칭을 찾지 못하면 실행을 중단합니다.
+- **옵션** — [실행 어댑터](engine/launch.py)가 Codex의 신규 실행과 재개 도움말을 각각 읽습니다. 전용 옵션이 없으면 해당 호출에만 `model_reasoning_effort`, `memories.use_memories=false`, `web_search="disabled"` 설정을 전달합니다. 메모리와 검색 설정은 독립 리뷰에만 사용합니다. `--ephemeral`과 읽기 전용 샌드박스는 유지합니다. [Codex 설정 문서](https://developers.openai.com/codex/config-reference/)를 참고했습니다.
+- **대화와 재개** — [Claude Code](https://code.claude.com/docs/en/cli-reference)의 비대화형 코디네이터와 [Antigravity](https://antigravity.google/docs/cli/headless/)의 스트림 입력 및 명시적 대화 ID를 기존 응답 검사와 연결했습니다. Antigravity는 별도 활성화가 필요합니다.
+- **진단** — [doctor](engine/doctor.py)는 모델 호출 없이 초기화, 입출력과 옵션을 검사합니다. 설정 검사에는 값 대신 항목과 상태만 표시합니다. 사내 경유나 권한을 인증하는 기능은 없습니다.
+- **재현** — [합성 시험](tests/test_zsh.py)에서 분리된 홈, 한글·공백 경로, 시작 출력, 빈 인수, 옵션 누락, 잘못된 초기화, 시간 초과, 개별 중지, 역순 재개, 리뷰를 확인합니다. [개발 명령](DEVELOPMENT.md)과 [현장 점검](ZSH.md)을 분리했습니다.
+- **추가 실측** — macOS에서 [Codex 0.173.0 공식 릴리스](https://github.com/openai/codex/releases/tag/rust-v0.173.0)와 임시 홈, 로컬 모의 응답 서버를 사용했습니다. 새 작업에서 medium, 같은 세션 재개에서 low, 독립 리뷰에서 high를 요청 본문으로 확인했습니다. 리뷰 요청에는 웹 검색 도구가 없었습니다. 각 응답은 JSON 검사를 통과했습니다. 이벤트에 모델과 강도가 보고되지 않은 경우 앱의 관측값은 미확인으로 유지합니다. Windows의 실제 래퍼, 인증과 모델 서버는 별도 확인 대상입니다.
+
 # Phase 2.3 변경 내역
 
 기준은 대화 중심 UI 커밋 `e354cca`입니다. 엔진과 작업 기록 형식을 유지합니다.
@@ -5,7 +16,7 @@
 - **등록 후 표시** — 최초 제안은 편집 전 자료입니다. `ui/coordinator.jsx`는 등록된 작업 번호로 기능 이름과 목표를 다시 읽고 같은 작업 목록에서 실행 대상을 고릅니다.
 - **입력 유지** — 질문 전환 시 컴포넌트가 사라지므로 `ui/taskDrafts.jsx`에서 탭과 작업 공간, 기능·작업 번호, 입력 종류별로 초안을 구분합니다. 응답 대기 중 새로 작성한 내용은 이전 전송이 끝나도 지우지 않습니다.
 - **리뷰 복원** — `ui/reviewHistory.jsx`는 기존 리뷰의 파일과 작업 범위를 따릅니다. 지적 번호는 파일별로 거르기 전에 정해 원본 인덱스를 보존합니다. 복원은 브라우저의 숨김 표시만 해제합니다.
-- **검증** — [U1~U3](VALIDATION.md)과 [브라우저 회귀 시험](tests/ui.mjs)을 함께 유지합니다. UI를 변경할 때는 `npm run build` 후 `python3 -BS tools/package.py`로 실행판과 정적 미리보기를 다시 생성합니다.
+- **검증** — [U1~U3](VALIDATION.md)과 [브라우저 회귀 시험](tests/ui.mjs)을 함께 유지합니다. UI 변경 시 `npm run build` 후 `npm run test:ui`로 확인합니다.
 
 ## Conductor Phase 2.2 구현 근거와 재검토 안내
 

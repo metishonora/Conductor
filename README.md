@@ -1,12 +1,16 @@
-# Conductor Phase 2.3
+# Conductor Phase 2.3.1
 
 브라우저에서 원하는 변경을 말하고 모듈별 제안을 수정한 뒤 등록하세요. 등록한 작업은 별도로 실행합니다. 진행 상황과 코드 리뷰, 결정 기록이 같은 작업 폴더에 남습니다.
 
 [개발 환경](DEVELOPMENT.md) · [구현 근거](IMPLEMENTATION_RATIONALE.md) · [사용성 점검](PREVIEW_REVIEW.md)
 
+## Zsh 연동 점검
+
+평소 CLI를 실행하는 Zsh에서 `python conductor.py doctor`를 실행하세요. 작업 폴더 없이 별칭·함수와 지원 옵션을 확인합니다. 사내 연결 시험은 [Zsh 안내](ZSH.md)를 따르세요.
+
 ## 처음 열기
 
-1. 저장소를 복제하거나 전체 ZIP을 쓰기 가능한 폴더에 풉니다. Windows에서 Python 3.9 이상을 사용합니다. Node.js나 pip 설치는 필요 없습니다.
+1. Git 저장소를 쓰기 가능한 폴더에 복제합니다. Windows에서 Python 3.9 이상을 사용합니다. Node.js나 pip 설치는 필요 없습니다.
 2. 프로젝트 루트에서 `start.py`를 실행합니다. Python으로 열리지 않으면 그 폴더의 PowerShell에서 `python start.py`를 실행합니다.
 3. 브라우저가 열리지 않으면 실행 창에 나온 `http://127.0.0.1:포트번호/` 주소를 엽니다. 기본 포트 8765가 사용 중이면 빈 포트를 자동으로 선택합니다.
 4. 입력창 위에 뜬 MirrorCtrl의 질문에 답하거나, 코디네이터에게 “진행 상황 알려줘”라고 보내 보세요. 마칠 때는 왼쪽 아래 **끄기**를 누릅니다.

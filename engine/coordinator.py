@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import agents, dashboard, planning, tickets
+from . import agents, dashboard, launch, planning, tickets
 from .common import Problem, encode, label, now, require
 from .process import failure, invoke, log_file, stop_file
 
@@ -234,7 +234,16 @@ def respond(root, settings, mode, msg, packet, live):
         time.sleep(0.16)
         return validate(demo(packet), packet)
     require(profile["driver"] == "claude", "코디네이터는 Claude Code만 사용합니다.")
-    cmd = settings.command("claude") + [
+    cmd = settings.command("claude")
+    launch.preflight(
+        settings,
+        cmd,
+        "claude",
+        stop_file(root, msg["id"]),
+        review=True,
+        schema=settings.output_schema,
+    )
+    cmd += [
         "-p",
         "--output-format",
         "json",

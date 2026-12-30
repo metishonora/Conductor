@@ -15,6 +15,10 @@ from .common import Problem, atomic, now, require, tag
 LOG_LIMIT = 20
 # Keep only these codes. Never interpolate stderr into user-visible text or files.
 EXIT_CATEGORIES = {
+    "wrapper": (
+        r"conductor: wrapper missing",
+        "Zsh 별칭 또는 함수가 없습니다. 같은 터미널에서 doctor를 실행하세요.",
+    ),
     "option": (
         r"(?:unrecognized|unknown|unsupported|invalid|unexpected|no such) (?:command.line )?(?:option|argument|flag|subcommand)|알 수 없는 옵션",
         "CLI 버전과 지원 옵션을 확인하세요.",

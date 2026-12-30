@@ -2,7 +2,7 @@
 
 2026년 12월 30일 · 읽기 전용 미리보기
 
-`Conductor-Phase2.3-preview.zip`을 풀고 Edge 또는 Chrome에서 `Conductor.html`을 연다. 예시 데이터만 사용한다.
+Git 저장소 루트의 `Conductor.html`을 Edge 또는 Chrome에서 연다. 예시 데이터만 사용한다.
 
 ## 이번에 확인할 세 가지
 

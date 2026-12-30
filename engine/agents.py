@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import launch
 from .common import BASE, LEVELS, Problem, decode, encode, label, read_text, require
 from .process import failure, invoke, log_file, stop_file
 from .records import current_decisions
@@ -159,13 +160,24 @@ def checked_session(value):
     return value
 
 
-def command(settings, profile, session, write, review=False, schema=None):
+def command(settings, profile, session, write, review=False, schema=None, *, marker=None):
     driver = profile["driver"]
     exe = settings.command(driver)
-    options = ["--model", profile["model"], "--effort", profile["effort"]]
     if session:
         checked_session(session)
+    flags = launch.preflight(
+        settings,
+        exe,
+        driver,
+        marker,
+        resume=bool(session),
+        schema=bool(schema),
+        review=review,
+        write=write,
+    )
+    options = ["--model", profile["model"]]
     if driver == "codex":
+        options += launch.codex_options(flags, profile["effort"], review)
         # A resumed exec inherits its original sandbox. The session key includes role and module.
         cmd = exe + ["exec"]
         if session:
@@ -174,12 +186,13 @@ def command(settings, profile, session, write, review=False, schema=None):
             cmd += ["--sandbox", "workspace-write" if write else "read-only"]
         cmd += ["--json", "--skip-git-repo-check"] + options
         if review:
-            cmd += ["--ephemeral", "--no-read-memories", "--web-search", "disabled"]
+            cmd += ["--ephemeral"]
         if schema:
             cmd += ["--output-schema", str(schema)]
         if session:
             cmd.append(session)
         return cmd + ["-"]
+    options += ["--effort", profile["effort"]]
     if driver == "antigravity":
         cmd = (
             exe
@@ -384,7 +397,13 @@ def call(root, settings, mode, run, packet, previous, simulation=None):
                 schema = Path(aside) / "report.json"
                 schema.write_text(encode(schema_of(is_review)), encoding="utf-8")
             exe = command(
-                settings, profile, previous, run["role"] == "implementation", is_review, schema
+                settings,
+                profile,
+                previous,
+                run["role"] == "implementation",
+                is_review,
+                schema,
+                marker=stop_file(root, run["id"]),
             )
             stdin = prompt(packet)
             if profile["driver"] == "antigravity":
