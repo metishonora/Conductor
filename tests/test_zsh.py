@@ -88,6 +88,19 @@ TRAPEXIT() { print -r -- $'SYNTHETIC_SUFFIX\n  --output-schema <FILE>'; }
 
 
 class Options(unittest.TestCase):
+    def test_windows_cleanup_retries_only_removal(self):
+        busy = PermissionError("private")
+        busy.winerror = 32
+        with patch.object(launch.tempfile, "TemporaryDirectory") as make:
+            folder = make.return_value
+            folder.cleanup.side_effect = [busy, None]
+            with launch.scratch("test-") as path:
+                self.assertEqual(path, folder.name)
+            self.assertEqual(folder.cleanup.call_count, 2)
+            folder.cleanup.side_effect = OSError("private")
+            with self.assertRaisesRegex(Problem, "original"), launch.scratch("test-"):
+                raise Problem("original")
+
     def test_only_one_complete_response_is_accepted(self):
         key = "a" * 32
         begin = f"conductor:{key}:begin".encode()
@@ -540,6 +553,26 @@ codex() { print -rl -- "$@"; cat; }
         atomic(self.rc, RC)
         cli(self.root, "--live", "coordinator")
         self.assertIn("--disallowedTools Edit(/work/**)", read_text(self.trace))
+
+    @unittest.skipUnless(NODE, "Node required for the synthetic agent")
+    def test_two_module_live_proposal(self):
+        desk = Desk(self.root, live=True)
+        desk.action(
+            {
+                "action": "chat",
+                "tasks": [],
+                "nonce": "l2-01",
+                "stamps": {},
+                "text": "SignalRx와 LightCtrl 경계값 점검 작업을 모듈별로 등록해줘. 구현 담당은 Codex로 지정해줘.",
+            }
+        )
+        self.assertTrue(desk.talk())
+        state = desk.state()
+        msg = state["messages"][-1]
+        self.assertEqual(msg["state"], "done", msg)
+        tasks = msg["proposal"]["plan"]["tasks"]
+        self.assertEqual([t["files"] for t in tasks], [["SignalRx.c"], ["LightCtrl.c"]])
+        self.assertFalse(state["jobs"])
 
     @unittest.skipUnless(NODE, "Node required for the synthetic agent")
     def test_coordinator_empty_tools_and_claude_resume(self):

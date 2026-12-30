@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import tempfile
 import time
 from pathlib import Path
 
@@ -229,6 +228,53 @@ def demo(packet):
     }
 
 
+def error_text(exc):
+    if isinstance(exc, Problem):
+        return str(exc)
+    # No traceback text, exception arguments, file names or runtime-provided identifiers.
+    modules = {
+        "engine.coordinator": "CHAT",
+        "engine.desk": "DESK",
+        "engine.process": "PIPE",
+        "engine.launch": "SHELL",
+        "engine.agents": "PARSE",
+        "engine.planning": "PLAN",
+        "engine.records": "TASK",
+        "engine.settings": "CONFIG",
+        "engine.common": "DATA",
+    }
+    site = "CHAT"
+    frame = exc.__traceback__
+    while frame:
+        code = modules.get(frame.tb_frame.f_globals.get("__name__"))
+        if code:
+            site = f"{code}{frame.tb_lineno}"
+        frame = frame.tb_next
+    kinds = {
+        UnicodeDecodeError: "UTF8",
+        UnicodeEncodeError: "ENCODE",
+        PermissionError: "ACCESS",
+        FileNotFoundError: "MISSING",
+        KeyError: "KEY",
+        TypeError: "TYPE",
+        ValueError: "VALUE",
+        AttributeError: "ATTR",
+        RuntimeError: "RUNTIME",
+        OSError: "IO",
+        IndexError: "INDEX",
+        NameError: "NAME",
+        RecursionError: "DEPTH",
+    }
+    kind = kinds.get(type(exc), "OTHER")
+    if isinstance(exc, OSError):
+        number = getattr(exc, "winerror", None)
+        if type(number) is int:
+            kind += f"-WIN{number}"
+        elif type(exc.errno) is int:
+            kind += f"-E{exc.errno}"
+    return f"코디네이터 요청 실패 · {site}-{kind}"
+
+
 def respond(root, settings, mode, msg, packet, live):
     profile = msg["requested"]
     settings.preflight(mode, live, profile)
@@ -263,7 +309,7 @@ def respond(root, settings, mode, msg, packet, live):
         cmd += ["--json-schema", encode(schema())]
     log = log_file(root, msg["id"])
     try:
-        with tempfile.TemporaryDirectory(prefix="conductor-chat-") as tmp:
+        with launch.scratch("conductor-chat-") as tmp:
             output = invoke(
                 cmd,
                 Path(tmp),

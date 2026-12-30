@@ -64,6 +64,23 @@ class Workspace(unittest.TestCase):
 
 
 class DeskTests(Workspace):
+    def test_unexpected_chat_errors_show_only_safe_codes(self):
+        busy = PermissionError("PRIVATE")
+        busy.winerror = 32
+        for exc, code in [
+            (busy, "ACCESS-WIN32"),
+            (KeyError("PRIVATE"), "KEY"),
+            (UnicodeDecodeError("utf8", b"PRIVATE", 0, 1, "PRIVATE"), "UTF8"),
+        ]:
+            self.submit("chat", text="현황")
+            with patch.object(coordinator, "demo", side_effect=exc):
+                self.desk.talk()
+            msg = self.desk.state()["messages"][-1]
+            self.assertEqual(msg["state"], "failed")
+            self.assertRegex(msg["text"], rf"CHAT[0-9]+-{code}$")
+            self.assertNotIn("PRIVATE", read_text(self.root / "BOARD.md"))
+            self.assertFalse(self.load()["runs"])
+
     def test_all_or_none_and_exact_replay(self):
         body = self.body("run", ["T01", "T04"])
         with self.assertRaises(Problem):

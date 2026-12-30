@@ -60,14 +60,37 @@ if (packet.request) {
   assert.equal(value('--tools'), '');
   assert.deepEqual(readdirSync('.'), []);
   assert.ok(args.includes('--no-session-persistence') && args.includes('--disable-slash-commands'));
+  const both = packet.request.includes('SignalRx와 LightCtrl');
   assert.deepEqual(
     packet.tasks.map((t) => t.id),
-    ['T01'],
+    both ? ['T01', 'T02'] : ['T01'],
   );
-  assert.ok(!prompt.includes('LightCtrl.c') && !prompt.includes('session_id'));
+  assert.equal(prompt.includes('LightCtrl.c'), both);
+  assert.ok(!prompt.includes('session_id'));
   const reject = packet.request.includes('범위 밖');
   content = { reply: 'SignalRx 실행 제안', action: 'run', tasks: reject ? ['T02'] : ['T01'] };
-  if (packet.request.includes('작업 등록')) {
+  if (both) {
+    assert.deepEqual(packet.catalog.modules, { SignalRx: ['SignalRx.c'], LightCtrl: ['LightCtrl.c'] });
+    content = {
+      reply: '작업 초안을 확인하세요.',
+      action: 'plan',
+      tasks: [],
+      plan: {
+        title: '경계값 점검',
+        tasks: ['SignalRx', 'LightCtrl'].map((module) => ({
+          module,
+          role: 'implementation',
+          stage: 5,
+          goal: '점검',
+          accept: '결과',
+          source: '대화',
+          files: ['.\\' + module + '\\' + module + '.c'],
+          context: [],
+          question: '',
+        })),
+      },
+    };
+  } else if (packet.request.includes('작업 등록')) {
     assert.deepEqual(packet.catalog.modules, { SignalRx: ['SignalRx.c'] });
     assert.ok(!prompt.includes('bool signal_expired'));
     if (args.includes('--json-schema')) assert.ok(JSON.parse(value('--json-schema')).properties.plan);

@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .common import Problem, require
@@ -50,9 +52,32 @@ def command(shell, driver, operation="run"):
     return [shell, "-fi", "+m", ZSH_BRIDGE.as_posix(), operation, NAMES[driver]]
 
 
+@contextmanager
+def scratch(prefix):
+    # A Windows child may briefly retain its cwd. Retry removal only, never the CLI.
+    folder = tempfile.TemporaryDirectory(prefix=prefix)
+    completed = False
+    try:
+        yield folder.name
+        completed = True
+    finally:
+        delays = (0, 0.05, 0.15, 0.3)
+        for delay in delays:
+            if delay:
+                time.sleep(delay)
+            try:
+                folder.cleanup()
+                break
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 145) or delay == delays[-1]:
+                    if completed:
+                        raise
+                    break  # Preserve the original invocation failure.
+
+
 def _probe(argv, stdin="", marker=None, timeout=HELP_TIMEOUT):
     # Neither help output nor startup messages are a shareable diagnostic.
-    with tempfile.TemporaryDirectory(prefix="conductor-doctor-") as tmp:
+    with scratch("conductor-doctor-") as tmp:
         folder = Path(tmp)
         raw = invoke(
             argv,
