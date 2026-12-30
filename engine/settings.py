@@ -24,6 +24,9 @@ from .common import (
 )
 
 
+PDF_TOOL = "pdfcraft-cli"
+
+
 def template(mode, *, zsh=False):
     text = read_text(BASE / "templates/config.toml")
     if zsh:
@@ -51,11 +54,18 @@ class Settings:
         except (ValueError, RecursionError) as e:
             raise Problem("config.toml 형식 오류 · 실행하지 않았습니다.") from e
         require(
-            set(data) <= {"defaults", "roles", "modules", "models", "cli"}
+            set(data) <= {"defaults", "roles", "modules", "models", "cli", "spec"}
             and all(isinstance(d, dict) for d in data.values()),
             "config.toml 섹션 이름을 확인하세요.",
         )
         self.root = root
+        spec = data.get("spec", {})
+        old = spec.get("command")  # A workspace made earlier names the tool here.
+        self.pdf = spec.get("tool", old[0] if isinstance(old, list) and old else PDF_TOOL)
+        require(
+            set(spec) <= {"tool", "command"} and isinstance(self.pdf, str) and self.pdf,
+            "[spec]에는 tool에 pdfcraft-cli 이름이나 실행 파일 경로만 적으세요.",
+        )
         self.cli = data.get("cli", {})
         require(
             set(self.cli)
@@ -96,11 +106,13 @@ class Settings:
             tag(alias)
             require(
                 isinstance(profile, dict)
-                and set(profile) == {"id", "efforts", "driver"}
+                and set(profile) - {"parallel"} == {"id", "efforts", "driver"}
+                and type(profile.get("parallel", 2)) is int
+                and 1 <= profile.get("parallel", 2) <= 2
                 and profile.get("driver") in ("codex", "claude", "antigravity")
                 and isinstance(profile["efforts"], list)
                 and isinstance(profile["id"], str),
-                "모델 설정의 driver, id, efforts를 확인하세요.",
+                "모델 설정의 driver, id, efforts, parallel(1~2)을 확인하세요.",
             )
             for value in profile["efforts"]:
                 tag(value)
@@ -138,6 +150,7 @@ class Settings:
                     "driver": item["driver"],
                     "model": item["id"],
                     "efforts": item["efforts"],
+                    "parallel": item.get("parallel", 2),
                 }
             )
         roles = {}

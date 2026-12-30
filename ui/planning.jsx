@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, Modal, ConfirmButtons, Select, roles, useApp } from './common.jsx';
+import { Button, Modal, ConfirmButtons, Select, roles, useApp, areaName, areaPage } from './common.jsx';
 
 function useLocal(kind, m) {
   const { readLocal } = useApp();
@@ -10,7 +10,10 @@ function useLocal(kind, m) {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 12000);
     let active = true;
-    const body = kind === 'draft' ? { run: m.run } : { proposal: m.message?.id };
+    const body =
+      kind === 'draft'
+        ? { run: m.run }
+        : { proposal: m.message?.id, ...(m.area && !m.message ? { area: m.area } : {}) };
     readLocal(kind, body, abort.signal)
       .then((v) => {
         if (active) set(v);
@@ -59,6 +62,7 @@ const normalize = (t) => ({
 
 export function Plan({ m }) {
   const { d, close, send, go, busy } = useApp();
+  const area = m.message ? m.message.area || '' : m.area || '';
   const [catalog, error] = useLocal('catalog', m);
   const initial = m.message?.proposal.plan;
   const [title, name] = useState(initial?.title || '');
@@ -131,6 +135,7 @@ export function Plan({ m }) {
         {
           action: 'plan',
           proposal: m.message?.id,
+          ...(area ? { area } : {}),
           confirmed: true,
           plan: { title: title.trim(), tasks: tasks.map(normalize) },
         },
@@ -138,14 +143,14 @@ export function Plan({ m }) {
       )
     ) {
       close();
-      go('');
+      go(areaPage(area));
     }
   };
   return (
     <Modal
       wide
       title={initial ? '제안 고치기' : '새 작업'}
-      sub="추가한 뒤 실행은 따로 해요."
+      sub={(area ? areaName(d, area) + '에 추가해요. ' : '') + '추가한 뒤 실행은 따로 해요.'}
       warning={warning}
       foot={
         <>

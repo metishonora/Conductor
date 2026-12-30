@@ -165,9 +165,9 @@ class DeskTests(Workspace):
     def test_chat_proposal_never_executes_and_context_stays_scoped(self):
         self.submit("chat", ["T01"], text="SignalRx 실행해줘")
         self.assertTrue(self.desk.talk())
-        self.assertEqual(
-            self.desk.state()["messages"][-1]["proposal"], {"action": "run", "tasks": ["T01"]}
-        )
+        proposal = self.desk.state()["messages"][-1]["proposal"]
+        self.assertEqual((proposal["action"], proposal["tasks"]), ("run", ["T01"]))
+        self.assertEqual(list(proposal["briefs"]), ["T01"])
         self.assertFalse(self.load()["runs"])
         self.assertFalse(tickets.waiting(self.load()))
         self.submit("chat", ["T03"], text="진행 상황")

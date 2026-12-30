@@ -87,7 +87,7 @@ def run(request):
         if test.get("fix") == "SignalRx":
             report.update(
                 state="blocked",
-                summary="생성 코드를 유지했습니다.",
+                summary="생성 영역이라 경계 조건을 직접 수정할 수 없어요.",
                 remaining="생성 원본의 조건을 바꾸고 재생성한 뒤 경계값을 확인하세요.",
             )
     result = json.dumps(report, ensure_ascii=False)

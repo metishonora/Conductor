@@ -6,19 +6,27 @@ import {
   useApp,
   Button,
   turns,
-  faults,
+  groups,
+  standing,
   active,
   waiting,
-  current,
   stamp,
   ids,
   repeated,
   featureOf,
+  areaOf,
+  areaName,
+  areaPage,
+  areasOf,
+  threadsOf,
   day,
 } from './common.jsx';
 import { Coordinator } from './coordinator.jsx';
 import { useTaskDrafts } from './taskDrafts.jsx';
 import { Thread } from './thread.jsx';
+import { Board } from './board.jsx';
+import { Changes } from './changes.jsx';
+import { Roles } from './roles.jsx';
 import Dialogs from './dialogs.jsx';
 
 const initial = JSON.parse(document.getElementById('data').textContent);
@@ -62,65 +70,89 @@ const randomKey = () =>
   );
 const route = () => decodeURIComponent(location.hash.slice(1));
 
+function Tree({ area }) {
+  const { d, mine, page, go } = useApp();
+  const all = threadsOf(d, area).map((t) => standing(d, t, mine));
+  const rows = all.filter((r) => !r.past || r.t.id === page);
+  if (!rows.length) return null;
+  return (
+    <div className="tree">
+      {groups.map((title, i) => {
+        const list = rows.filter((r) => r.group === i);
+        return (
+          list.length > 0 && (
+            <section key={title} className={i === 0 ? 'mineGroup' : ''}>
+              <h2>{title}</h2>
+              {list.map(({ t, note, fault }) => (
+                <button
+                  key={t.id}
+                  className={fault ? 'fault' : ''}
+                  aria-current={page === t.id ? 'page' : undefined}
+                  onClick={() => go(t.id)}
+                >
+                  {i === 0 && <span className="lamp" aria-hidden="true" />}
+                  {i === 1 && note !== '차례 기다림' && <span className="turning" aria-hidden="true" />}
+                  <span className="name">
+                    {t.module}
+                    {repeated(d, t) && <small>{featureOf(d, t)}</small>}
+                  </span>
+                  {note && <span className="note">{note}</span>}
+                </button>
+              ))}
+            </section>
+          )
+        );
+      })}
+    </div>
+  );
+}
 function Sidebar() {
-  const { d, mine, page, go, open, interactive, menu } = useApp();
-  const rows = d.tasks.map((t) => {
-    const s = current(d, t),
-      own = mine.filter((x) => x.t.id === t.id);
-    const group = own.length
-      ? 0
-      : s === 'running' || s === 'queued'
-        ? 1
-        : s === 'done'
-          ? 4
-          : s === 'stopped'
-            ? 3
-            : 2;
-    const note = own.length
-      ? own[0].kind === 'finding'
-        ? '지적 ' + own.length + '건'
-        : own[0].label
-      : { queued: '차례 기다림' }[s] || '';
-    return { t, group, note, fault: own.length > 0 && faults.includes(own[0].kind) };
-  });
+  const { d, mine, page, area, go, open, interactive, menu } = useApp();
+  const here = (name) => (page === name ? 'page' : undefined);
+  const list = areasOf(d);
   return (
     <aside className={'side' + (menu ? ' shown' : '')}>
-      <button className="home" aria-current={!page ? 'page' : undefined} onClick={() => go('')}>
-        <b>코디네이터</b>
-        <span>{d.project}</span>
+      <p className="project">
+        {d.project} {d.release}
+      </p>
+      <button aria-current={here('~board')} onClick={() => go('~board')}>
+        현황
       </button>
-      <nav aria-label="작업">
-        {['내 차례', '진행 중', '시작 전', '멈춤', '끝남'].map((title, i) => {
-          const list = rows.filter((r) => r.group === i);
+      <nav aria-label="코디네이터와 스레드">
+        {list.map((key) => {
+          const own = mine.filter((x) => areaOf(d, x.t) === key);
+          const waitingFor = new Set(own.map((x) => x.t.id)).size;
+          const busyNow = threadsOf(d, key).some((t) => standing(d, t, mine).group === 1);
+          const open = key === area;
           return (
-            list.length > 0 && (
-              <section key={title} className={i === 0 ? 'mineGroup' : ''}>
-                <h2>{title}</h2>
-                {list.map(({ t, note, fault }) => (
-                  <button
-                    key={t.id}
-                    className={fault ? 'fault' : ''}
-                    aria-current={page === t.id ? 'page' : undefined}
-                    onClick={() => go(t.id)}
-                  >
-                    {i === 0 && <span className="lamp" aria-hidden="true" />}
-                    {i === 1 && !note && <span className="turning" aria-hidden="true" />}
-                    <span className="name">
-                      {t.module}
-                      {repeated(d, t) && <small>{featureOf(d, t)}</small>}
-                    </span>
-                    {note && <span className="note">{note}</span>}
-                  </button>
-                ))}
-              </section>
-            )
+            <div key={key} className="lead">
+              <button
+                className="home"
+                aria-current={here(areaPage(key)) || here(areaPage(key) + '/changes')}
+                onClick={() => go(areaPage(key))}
+              >
+                <span className="name">{areaName(d, key)}</span>
+                {!open && busyNow && <span className="turning" role="img" aria-label="진행 중" />}
+                {!open && waitingFor > 0 && <span className="note lit">내 차례 {waitingFor}</span>}
+              </button>
+              {open && <Tree area={key} />}
+            </div>
           );
         })}
+        {interactive && (
+          <button className="addLead" onClick={() => open('area')}>
+            코디네이터 추가
+          </button>
+        )}
       </nav>
       <div className="tools">
-        {interactive && <button onClick={() => open('plan')}>작업 직접 추가</button>}
+        {interactive && (
+          <button aria-current={here('~roles')} onClick={() => go('~roles')}>
+            역할과 지침
+          </button>
+        )}
         <button onClick={() => open('decisions')}>결정</button>
-        {interactive && <button onClick={() => open('settings')}>모델 설정</button>}
+        {interactive && <button onClick={() => open('plan', { area })}>작업 직접 추가</button>}
         {interactive && <button onClick={() => open('shutdown')}>끄기</button>}
       </div>
     </aside>
@@ -136,19 +168,41 @@ function App() {
   const [modal, setModal] = useState(null),
     [modalError, fail] = useState(''),
     [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState(() => (interactive ? kept.get('') : ''));
+  // One unsent message per coordinator. Earlier versions kept a single string.
+  const [said, setSaid] = useState(() => {
+    const v = interactive ? kept.get({}) : {};
+    return typeof v === 'string' ? { '': v } : v;
+  });
   const taskDrafts = useTaskDrafts(interactive ? initial.workspace : null);
   const [skipped, setSkipped] = useState(() => passed.get([]));
   const [toast, notify] = useState(null);
   const [menu, setMenu] = useState(false);
   const refs = useRef({ seq: 0, etag: null, pending: false, posting: false, off: false, data: initial });
   const task = d.tasks.find((t) => t.id === hash);
-  const page = task ? task.id : '';
+  const leads = areasOf(d);
+  const asked = hash.startsWith('~') ? hash.slice(1) : hash;
+  const page = task
+    ? task.id
+    : hash === '~board' || (hash === '~roles' && interactive)
+      ? hash
+      : leads.includes(asked)
+        ? areaPage(asked)
+        : interactive && asked.endsWith('/changes') && leads.includes(asked.split('/')[0])
+          ? hash
+          : '~board';
+  const changes = page.endsWith('/changes');
+  // The coordinator whose threads stay open in the list while looking at something else.
+  const lead = task ? areaOf(d, task) : page.startsWith('~') ? page.slice(1).split('/')[0] : page;
+  const [area, stay] = useState(lead);
+  useEffect(() => {
+    if (leads.includes(lead)) stay(lead);
+  }, [lead]);
+  const title = task?.module || { '~board': '현황', '~roles': '역할과 지침' }[page] || areaName(d, lead);
   const mine = useMemo(() => turns(d, skipped), [d, skipped]);
 
   useEffect(() => {
-    if (interactive) kept.set(draft);
-  }, [draft]);
+    if (interactive) kept.set(said);
+  }, [said]);
   useEffect(() => passed.set(skipped), [skipped]);
   useEffect(() => {
     document.title =
@@ -260,7 +314,9 @@ function App() {
       const next = await refresh(true);
       if (
         !opts.silent &&
-        ['settings', 'ack', 'review', 'applyDraft', 'discardDraft'].includes(body.action)
+        ['settings', 'guide', 'release', 'ack', 'review', 'applyDraft', 'discardDraft'].includes(
+          body.action,
+        )
       )
         notify({ text: data.message });
       return next;
@@ -279,7 +335,7 @@ function App() {
       r.posting = false;
     }
   }
-  const run = (tasks, { instruction = '', profile = {}, fresh = false, fix } = {}) =>
+  const run = (tasks, { instruction = '', briefs, profile = {}, fresh = false, fix } = {}) =>
     tasks.length > 0 &&
     send(
       {
@@ -290,6 +346,7 @@ function App() {
         profile,
         fresh,
         ...(fix ? { fix } : {}),
+        ...(briefs ? { briefs } : {}),
       },
       { silent: true },
     );
@@ -324,8 +381,9 @@ function App() {
     busy,
     modal,
     modalError,
-    draft,
-    setDraft,
+    said,
+    setSaid,
+    area,
     menu,
   };
   return (
@@ -343,7 +401,7 @@ function App() {
             >
               {menu ? <X size={20} /> : <Menu size={20} />}
             </button>
-            <span>{task?.module || '코디네이터'}</span>
+            <span>{title}</span>
             {mine.length > 0 && <span className="note">내 차례 {mine.length}</span>}
           </div>
           {!interactive && (
@@ -362,7 +420,17 @@ function App() {
               {e}
             </p>
           ))}
-          {task ? <Thread key={task.id} t={task} /> : <Coordinator />}
+          {task ? (
+            <Thread key={task.id} t={task} />
+          ) : page === '~board' ? (
+            <Board />
+          ) : page === '~roles' ? (
+            <Roles />
+          ) : changes ? (
+            <Changes key={page} area={lead} />
+          ) : (
+            <Coordinator key={page} area={lead} />
+          )}
         </main>
       </div>
       <Dialogs key={modal?.key || 'none'} />

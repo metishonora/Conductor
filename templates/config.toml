@@ -17,6 +17,10 @@ timeout_seconds = 1200
 # 결과 형식을 CLI에서 강제합니다. 사내 CLI나 서버가 지원하지 않을 때만 false로 바꾸세요.
 output_schema = true
 
+# 사양 PDF를 읽는 도구. PATH에 없으면 pdfcraft-cli.exe의 절대 경로를 작은따옴표 안에 적습니다.
+[spec]
+tool = 'pdfcraft-cli'
+
 [models.sol]
 driver = "codex"
 id = ""
@@ -26,6 +30,8 @@ efforts = []
 driver = "claude"
 id = ""
 efforts = []
+# 동시에 실행할 수 있는 작업 수(1~2). 병렬로 돌리면 느려지는 모델은 1로 둡니다.
+parallel = 1
 
 # 사내에서 확인한 모델 ID와 지원 강도를 지정하고 주석을 해제하세요.
 # [models.hydrogen]

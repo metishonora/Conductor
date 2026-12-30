@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 
-from . import agents, progress, publication, reviews, staging, tickets
+from . import agents, areas, guides, progress, publication, reviews, specs, staging, tickets
 from .common import (
     LEVELS,
     Problem,
@@ -434,7 +434,13 @@ def run_one(
             if prior:
                 handoff = get_report(root, prior)
                 agents.validate(handoff)
-            packet = agents.worker_input(t, ds, handoff)
+            packet = agents.worker_input(
+                t,
+                ds,
+                handoff,
+                guides.compose(root, t["role"], areas.of_task(b, t)),
+                specs.for_task(root, b, t),
+            )
             if instruction is not None:
                 instruction = label(instruction, "추가 지시")
                 packet["instruction"] = instruction
@@ -462,6 +468,7 @@ def run_one(
                 handoff_from=prior["id"] if prior else None,
                 brief={k: t[k] for k in ("goal", "accept", "source", "files", "context")},
                 instruction=instruction,
+                guide=guides.fingerprint(root, t["role"], areas.of_task(b, t)),
                 scope=outside_scope(root, t),
                 changed=[],
                 decisions=[d["id"] for d in packet["decisions"]],
@@ -549,7 +556,9 @@ def review(
             settings = Settings(root)
             request = settings.resolve("review", modules[0] if len(modules) == 1 else None, overrides)
             settings.preflight(b["mode"], live, request)
-            packet = agents.review_input(snapshot)
+            owners = {areas.of_task(b, t) for t in b["tasks"] if t["module"] in modules}
+            owner = owners.pop() if len(owners) == 1 else None
+            packet = agents.review_input(snapshot, guides.compose(root, "review", owner))
             scope = "legacy" if legacy and len(modules) > 1 else reviews.scope_for(selected)
             if scope == "integration":
                 packet["instructions"] += (
@@ -571,6 +580,7 @@ def review(
                 files=selected,
                 review_scope=scope,
                 review_tasks=targets or None,
+                guide=guides.fingerprint(root, "review", owner),
             )
             tickets.attach(b, ticket, r, rev)
             commit(root, b, ds)

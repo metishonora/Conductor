@@ -19,6 +19,11 @@
 | `engine/launch.py` / `engine/zsh_bridge.zsh` / `engine/doctor.py` | Zsh 시작, 명령별 옵션 선택과 노출 정보를 제한한 진단 |
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
+| `engine/guides.py` / `templates/guides` | 역할별 지침의 기본값, 저장, 실행에 전달할 내용. 고정 규칙은 `templates/AGENTS.md`와 `engine/coordinator.py` |
+| `engine/pdf.py` | pdfcraft-cli 실행, 글자 위를 지나는 취소선 찾기, 그림 비교. 판정을 바꾸면 `specs.FORMAT`을 올림 |
+| `engine/specs.py` / `ui/changes.jsx` | 사양 두 버전의 비교, 변경별 담당 스레드와 제외 표시. 비교 방식을 바꾸면 `FORMAT`을 올림 |
+| `engine/areas.py` | 사양 문서별 코디네이터, 모듈 소유, 프로젝트 공통 사양 버전. 기록에서는 `areas`와 기능의 `area`, `release` |
+| `ui/board.jsx` / `roles.jsx` | 코디네이터에 매달린 스레드 지도, 역할별 모델과 지침 편집 |
 | `ui/coordinator.jsx` / `thread.jsx` / `turn.jsx` | 코디네이터 대화, 작업 한 건, 사용자가 답할 한 건. `common.jsx`의 `turns()`가 답할 일의 종류와 순서를 정함 |
 | `tools/package.py` | 새 시험용 작업 폴더에서 미리보기 생성, 허용 목록으로 배포, 압축 해제 검사 |
 
@@ -38,6 +43,13 @@ python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 ```
 
 `tests/test_zsh.py`는 임시 홈과 Zsh 시작 파일을 만들어 합성 실행기만 호출합니다. Zsh나 Node가 없으면 해당 시험은 건너뜁니다. `tests/ui.mjs`는 임시 127.0.0.1 포트에서 동작하고 `tests/dashboard.mjs`는 네트워크를 차단한 채 미리보기를 엽니다.
+
+## 브랜치
+
+- `main`은 엔진, CLI 연결, 문서를 포함한 기준 브랜치입니다.
+- `conversation-first-ui`는 화면 전용 작업 브랜치입니다. 화면에 필요한 엔진 변경은 여기서 함께 고칩니다.
+- `phase-2.4`에는 `conversation-first-ui`의 `aa056c2`까지 병합했습니다. 후속 UI 커밋은 자동으로 반영되지 않습니다.
+- `Conductor.html`과 `assets/app.html`은 생성 파일입니다. 충돌하면 손으로 풀지 말고 다시 만듭니다.
 
 ## Git 전달
 

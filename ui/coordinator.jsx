@@ -1,7 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
-import { useApp, Button, names, featureOf, allRuns, waiting, ids, canRun } from './common.jsx';
+import {
+  useApp,
+  Button,
+  names,
+  featureOf,
+  areaOf,
+  areaName,
+  threadsOf,
+  areaPage,
+  specOf,
+  heard,
+  allRuns,
+  waiting,
+  ids,
+  stamp,
+  canRun,
+  current,
+  covers,
+} from './common.jsx';
 import { Turn } from './turn.jsx';
+import { Threads, SpecNote } from './board.jsx';
+import { word } from './thread.jsx';
 
 const outcome = (r) => {
   if (r.role === 'review')
@@ -43,6 +63,7 @@ function Proposal({ m }) {
                 <b>{t.module}</b>
               )}{' '}
               {t.goal}
+              {/변경 \d/.test(t.source) && <span className="quiet"> {t.source}</span>}
               {t.question && (!done || t.state === 'question') && (
                 <span className="quiet"> 확인할 것: {t.question}</span>
               )}
@@ -92,28 +113,98 @@ function Proposal({ m }) {
       </div>
     );
   }
+  return <Assign m={m} asked={asked} />;
+}
+/** The coordinator hands each thread its own words, shown before anything runs. */
+function Assign({ m, asked }) {
+  const { d, send, run, busy } = useApp();
+  const p = m.proposal;
+  const [briefs, edit] = useState(p.briefs || {});
+  const [editing, setEditing] = useState(false);
   const targets = d.tasks.filter((t) => p.tasks.includes(t.id));
   const used = d.messages.some(
     (x) => x.time > m.time && x.command && ids(targets).every((k) => x.tasks.includes(k)),
   );
   if (used) return null;
+  const told = Object.keys(briefs).length > 0;
+  const missing = Object.values(briefs).some((v) => !v.trim());
   return (
-    <div className="acts">
-      <Button
-        kind="primary"
-        disabled={busy || (p.action === 'run' && !targets.every((t) => canRun(d, t)))}
-        onClick={() =>
-          p.action === 'review'
-            ? send({
-                action: 'review',
-                tasks: p.tasks,
-                stamps: Object.fromEntries(targets.map((t) => [t.id, t.stamp])),
-              })
-            : run(targets, { instruction: asked })
-        }
-      >
-        {names(d, p.tasks)} {p.action === 'review' ? '리뷰' : '실행'}
-      </Button>
+    <div className="proposal">
+      {told && (
+        <ul className="branch">
+          {targets.map((t) => (
+            <li key={t.id}>
+              <b>{t.module}</b>
+              {editing ? (
+                <textarea
+                  rows={2}
+                  aria-label={t.module + '에 전달할 지시'}
+                  maxLength={3000}
+                  value={briefs[t.id] || ''}
+                  onChange={(e) => edit({ ...briefs, [t.id]: e.target.value })}
+                />
+              ) : (
+                <span>{briefs[t.id] || asked}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="acts">
+        <Button
+          kind="primary"
+          disabled={busy || missing || (p.action === 'run' && !targets.every((t) => canRun(d, t)))}
+          onClick={() =>
+            p.action === 'review'
+              ? send({ action: 'review', tasks: p.tasks, stamps: stamp(targets) })
+              : run(targets, told ? { briefs: fill(targets, briefs, asked) } : { instruction: asked })
+          }
+        >
+          {p.action === 'review'
+            ? names(d, p.tasks) + ' 리뷰'
+            : targets.length > 1
+              ? targets.length + '개 스레드에 맡기기'
+              : names(d, p.tasks) + ' 실행'}
+        </Button>
+        {told && !editing && <Button onClick={() => setEditing(true)}>지시 고치기</Button>}
+      </div>
+    </div>
+  );
+}
+const fill = (targets, briefs, asked) =>
+  Object.fromEntries(targets.map((t) => [t.id, briefs[t.id] || asked]));
+/** One order and how each thread is getting on with it. */
+function Handed({ m }) {
+  const { d, go } = useApp();
+  const told = Object.keys(m.briefs || {}).length > 0;
+  const fix = /^R\d+의 지적/.test(m.text);
+  const plain = m.text === '선택한 작업 실행';
+  return (
+    <div className="handed">
+      <p>
+        {told
+          ? '코디네이터가 스레드에 맡겼어요.'
+          : fix
+            ? '리뷰 지적을 고치도록 맡겼어요.'
+            : '스레드에 직접 맡겼어요.'}
+      </p>
+      <ul className="branch">
+        {m.tasks.map((id) => {
+          const t = d.tasks.find((x) => x.id === id);
+          if (!t) return null;
+          const r = t.history.filter((x) => x.started >= m.time).at(-1);
+          const text = m.briefs?.[id] || (fix ? m.text.split('\n')[1] : plain ? t.goal : m.text);
+          return (
+            <li key={id} className={!r || r.state === 'running' ? 'live' : ''}>
+              <button className="link" onClick={() => go(id)}>
+                {t.module}
+              </button>
+              <span>{text}</span>
+              <em>{r ? word(r) : current(d, t) === 'queued' ? '차례 기다림' : '시작 안 함'}</em>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -125,29 +216,28 @@ function Message({ m, previous }) {
     if (!r) {
       // Registration already shows inside the proposal; record numbers mean nothing to the reader.
       if (/등록했어요/.test(m.text)) return null;
+      if (/결정을 기록했어요/.test(m.text))
+        return <p className="event">결정을 {names(d, m.tasks)}에 전달했어요.</p>;
       return <p className="event">{m.text.replace(/^[DFTRW]\d+ (· )?/, '')}</p>;
     }
-    const t = r.task || d.tasks.find((x) => r.files?.some((f) => f.startsWith(x.module + '/')))?.id;
+    const id = r.task || d.tasks.find((x) => covers(r, x))?.id;
+    const said = r.role !== 'review' && (r.report?.summary || r.error);
     return (
-      <p className="event">
-        <button className="link" onClick={() => t && go(t)}>
-          {r.module}
-        </button>{' '}
-        {outcome(r)}
-      </p>
+      <div className="report">
+        <p>
+          <button className="link" onClick={() => id && go(id)}>
+            {r.module}
+          </button>{' '}
+          {outcome(r)}
+        </p>
+        {said && <p>{said}</p>}
+      </div>
     );
   }
-  if (m.role === 'user' && m.command && (m.text === '선택한 작업 실행' || /^R\d+의 지적/.test(m.text)))
-    return (
-      <p className="event">
-        {names(d, m.tasks)}{' '}
-        {m.text === '선택한 작업 실행' ? '실행을 시작했어요.' : '리뷰 지적을 고치도록 맡겼어요.'}
-      </p>
-    );
+  if (m.command) return <Handed m={m} />;
   if (m.role === 'user')
     return (
       <div className="mine">
-        {m.command && <span className="to">{names(d, m.tasks)}에 지시</span>}
         <p>{m.text}</p>
       </div>
     );
@@ -169,8 +259,7 @@ function Message({ m, previous }) {
     </div>
   );
 }
-function NextTurn() {
-  const { mine } = useApp();
+function NextTurn({ mine }) {
   const [at, move] = useState(0);
   if (!mine.length) return null;
   const turn = mine[at % mine.length];
@@ -235,10 +324,16 @@ export function Composer({
     </div>
   );
 }
-export function Coordinator() {
-  const { d, draft, setDraft, send, busy, online, interactive, mine, go } = useApp();
+export function Coordinator({ area }) {
+  const { d, said, setSaid, send, open, go, busy, online, interactive, mine: everyone } = useApp();
   const scroll = useRef(null);
-  const messages = d.messages || [];
+  const mine = everyone.filter((x) => areaOf(d, x.t) === area);
+  const threads = threadsOf(d, area);
+  const name = area ? areaName(d, area) + ' 코디네이터' : '코디네이터';
+  const draft = said[area] || '';
+  const setDraft = (v) =>
+    setSaid((all) => ({ ...all, [area]: typeof v === 'function' ? v(all[area] || '') : v }));
+  const messages = (d.messages || []).filter((m) => heard(d, m, area));
   const last = messages.at(-1);
   useEffect(() => {
     scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -246,36 +341,49 @@ export function Coordinator() {
   const say = async () => {
     const text = draft.trim();
     if (!text || busy) return;
-    if (await send({ action: 'chat', text, tasks: [] }, { silent: true }))
+    if (await send({ action: 'chat', text, tasks: [], ...(area ? { area } : {}) }, { silent: true }))
       setDraft((v) => (v.trim() === text ? '' : v));
   };
   return (
     <>
       <div className="scroll" ref={scroll}>
         <div className="column">
+          {area && (
+            <p className="crumb">
+              {(areaName(d, area) + ' ' + d.release).trim()} 사양을 맡고 있어요.{' '}
+              {interactive && (
+                <button className="link" onClick={() => open('area', { area })}>
+                  고치기
+                </button>
+              )}{' '}
+              {interactive && specOf(d, area) && (
+                <button className="link" onClick={() => go(areaPage(area) + '/changes')}>
+                  <SpecNote area={area} />
+                </button>
+              )}
+            </p>
+          )}
           {!messages.length && (
             <div className="opening">
               <h1>
-                {d.tasks.length
+                {threads.length
                   ? mine.length
                     ? '확인할 일이 ' + mine.length + '건 있어요.'
                     : '지금 확인할 일이 없어요.'
-                  : '무엇을 만들까요?'}
+                  : area
+                    ? areaName(d, area) + '에서 무엇을 할까요?'
+                    : '무엇을 만들까요?'}
               </h1>
-              {!interactive &&
-                mine.map((x) => (
-                  <p className="event" key={x.key}>
-                    <button className="link" onClick={() => go(x.t.id)}>
-                      {x.t.module}
-                    </button>{' '}
-                    {x.label}. {x.f?.issue || (x.kind === 'question' && x.t.question)}
-                  </p>
-                ))}
               {interactive && (
                 <p>
-                  예를 들어 “SignalRx와 LightCtrl 타임아웃 점검해줘”라고 말하면 모듈별 작업으로 나눠요.
+                  {threads.length
+                    ? '예를 들어 “' +
+                      threads[0].module +
+                      ' 타임아웃 점검 작업 추가해줘”라고 말하면 스레드로 나눠요.'
+                    : '바꿀 모듈과 내용을 말하면 스레드로 나눠요.'}
                 </p>
               )}
+              {threads.length > 0 && <Threads area={area} />}
             </div>
           )}
           {messages.map((m, i) => (
@@ -291,14 +399,14 @@ export function Coordinator() {
               <Button onClick={() => send({ action: 'resumeQueue' })}>이어서 진행</Button>
             </p>
           )}
-          {interactive && <NextTurn />}
+          {interactive && <NextTurn mine={mine} />}
           {interactive && (
             <Composer
               value={draft}
               onChange={setDraft}
               onSend={say}
-              label="코디네이터에게 보낼 메시지"
-              placeholder="코디네이터에게 말하기"
+              label={name + '에게 보낼 메시지'}
+              placeholder={name + '에게 말하기'}
               disabled={!online || busy || !draft.trim()}
             />
           )}

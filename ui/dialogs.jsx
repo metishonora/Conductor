@@ -1,18 +1,6 @@
 import React, { useState } from 'react';
 import { Plan, Draft, DiscardPlan } from './planning.jsx';
-import {
-  useApp,
-  Modal,
-  Button,
-  ConfirmButtons,
-  ProfilePicker,
-  roles,
-  names,
-  day,
-  stamp,
-  active,
-  waiting,
-} from './common.jsx';
+import { useApp, Modal, Button, ConfirmButtons, names, day, stamp, active, waiting } from './common.jsx';
 import { Reach } from './turn.jsx';
 
 function Decide({ m }) {
@@ -103,51 +91,117 @@ function Decisions() {
     </Modal>
   );
 }
-function Settings() {
-  const { d, send, busy, close } = useApp();
-  const cfg = d.profiles || {};
-  const [draft, change] = useState(null);
-  const entries = draft?.entries || cfg.saved || {};
-  const save = async (roles) => {
-    if (await send({ action: 'settings', version: draft?.version || d.settingsVersion, roles })) close();
-  };
+function Area({ m }) {
+  const { d, send, close, go, busy } = useApp();
+  const row = d.areas.find((a) => a.id === m.area);
+  const [title, name] = useState(row?.title || '');
+  const free = d.features.filter((f) => !f.area);
+  const [moved, move] = useState([]);
+  const empty = row && !threadsOf(d, row.id).length && !d.messages?.some((x) => x.area === row.id);
   return (
     <Modal
-      title="모델 설정"
-      sub="다음에 실행하는 작업부터 적용돼요."
+      title={row ? row.title + ' 코디네이터' : '코디네이터 추가'}
+      sub="사양 문서 하나에 코디네이터 하나를 두세요."
       foot={
         <>
-          {Object.keys(cfg.saved || {}).length > 0 && (
-            <Button kind="text" disabled={busy} onClick={() => save({})}>
-              처음 설정으로
+          {empty && (
+            <Button
+              kind="text"
+              disabled={busy}
+              onClick={async () => {
+                if (await send({ action: 'deleteArea', area: row.id })) {
+                  close();
+                  go('~board');
+                }
+              }}
+            >
+              지우기
             </Button>
           )}
           <span className="spacer" />
-          <ConfirmButtons title="저장" disabled={!draft} submit={() => save(entries)} />
+          <ConfirmButtons
+            title={row ? '저장' : '추가'}
+            disabled={!title.trim()}
+            submit={async () => {
+              const next = await send({
+                action: 'area',
+                title: title.trim(),
+                features: moved,
+                ...(row ? { area: row.id } : {}),
+              });
+              if (!next) return;
+              close();
+              go('~' + (row?.id || next.areas.at(-1).id));
+            }}
+          />
         </>
       }
     >
-      <div className="settings">
-        {Object.keys(roles).map((role) => (
-          <div key={role}>
-            <span>{roles[role]}</span>
-            <ProfilePicker
-              role={role}
-              base={cfg.roles?.[role]}
-              value={entries[role] || {}}
-              onChange={(v) => {
-                const base = cfg.roles?.[role];
-                change({
-                  version: draft?.version || d.settingsVersion,
-                  entries: {
-                    ...entries,
-                    [role]: { model: v.model || base?.alias, effort: v.effort || base?.effort },
-                  },
-                });
-              }}
-            />
-          </div>
-        ))}
+      <div className="stack">
+        <label className="field">
+          <span>이름</span>
+          <input
+            type="text"
+            data-focus
+            placeholder="예: Charge"
+            maxLength={60}
+            value={title}
+            onChange={(e) => name(e.target.value)}
+          />
+        </label>
+        {free.length > 0 && (
+          <fieldset className="reach">
+            <legend>이 코디네이터로 옮길 기존 작업</legend>
+            {free.map((f) => (
+              <label key={f.id}>
+                <input
+                  type="checkbox"
+                  checked={moved.includes(f.id)}
+                  onChange={() =>
+                    move(moved.includes(f.id) ? moved.filter((k) => k !== f.id) : [...moved, f.id])
+                  }
+                />
+                <span>{f.title}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+      </div>
+    </Modal>
+  );
+}
+function Release() {
+  const { d, send, close } = useApp();
+  const [version, set] = useState(d.release);
+  return (
+    <Modal
+      title="사양 버전"
+      sub="모든 코디네이터에 함께 적용돼요."
+      foot={
+        <ConfirmButtons
+          title="저장"
+          disabled={!version.trim() || version.trim() === d.release}
+          submit={async () => (await send({ action: 'release', version: version.trim() })) && close()}
+        />
+      }
+    >
+      <div className="stack">
+        <input
+          type="text"
+          data-focus
+          aria-label="사양 버전"
+          placeholder="예: 4.1.5"
+          maxLength={40}
+          value={version}
+          onChange={(e) => set(e.target.value)}
+        />
+        {d.release && (
+          <p className="quiet">
+            새 PDF를 작업 폴더의 <code>specs</code>에 넣으면 바뀐 곳을 찾을 수 있어요. 앞으로 추가하는
+            스레드부터 새 버전으로 표시해요. 이미 끝난 스레드는 접어 두고, 끝나지 않은 스레드는 이전 버전
+            표시와 함께 남겨요.
+          </p>
+        )}
       </div>
     </Modal>
   );
@@ -183,7 +237,8 @@ export default function Dialogs() {
     draft: Draft,
     decide: Decide,
     decisions: Decisions,
-    settings: Settings,
+    area: Area,
+    release: Release,
     shutdown: Shutdown,
   }[m.type];
   return View ? <View m={m} /> : null;

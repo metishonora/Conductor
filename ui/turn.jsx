@@ -9,32 +9,50 @@ import {
   filesOf,
   repeated,
   featureOf,
+  areaOf,
+  areaName,
+  areasOf,
+  threadsOf,
   faults,
   reviewing,
 } from './common.jsx';
 
 /** Chips that show who else hears the same answer. */
-export function Reach({ chosen, onChange, held = [] }) {
-  const { d } = useApp();
+export function Reach({ chosen, onChange, held = [], home }) {
+  const { d, area } = useApp();
+  const first = home ?? area;
+  const pick = (t) => (
+    <label key={t.id}>
+      <input
+        type="checkbox"
+        checked={chosen.includes(t.id)}
+        disabled={held.includes(t.id)}
+        onChange={() =>
+          onChange(chosen.includes(t.id) ? chosen.filter((k) => k !== t.id) : [...chosen, t.id])
+        }
+      />
+      <span>
+        {t.module}
+        {repeated(d, t) && ' (' + featureOf(d, t) + ')'}
+      </span>
+    </label>
+  );
+  const others = areasOf(d).filter((k) => k !== first && threadsOf(d, k).length);
+  const away = d.tasks.filter((t) => areaOf(d, t) !== first && chosen.includes(t.id)).length;
   return (
     <fieldset className="reach">
       <legend>이 답을 전달할 작업</legend>
-      {d.tasks.map((t) => (
-        <label key={t.id}>
-          <input
-            type="checkbox"
-            checked={chosen.includes(t.id)}
-            disabled={held.includes(t.id)}
-            onChange={() =>
-              onChange(chosen.includes(t.id) ? chosen.filter((k) => k !== t.id) : [...chosen, t.id])
-            }
-          />
-          <span>
-            {t.module}
-            {repeated(d, t) && ' (' + featureOf(d, t) + ')'}
-          </span>
-        </label>
-      ))}
+      {threadsOf(d, first).map(pick)}
+      {others.length > 0 && (
+        <details className="more" open={away > 0 || undefined}>
+          <summary>다른 코디네이터의 스레드{away > 0 && ' ' + away + '개 선택'}</summary>
+          {others.map((k) => (
+            <p key={k}>
+              <b>{areaName(d, k)}</b> {threadsOf(d, k).map(pick)}
+            </p>
+          ))}
+        </details>
+      )}
     </fieldset>
   );
 }
@@ -71,7 +89,12 @@ function Question({ t }) {
             value={source}
             onChange={(e) => update({ ...draft, source: e.target.value })}
           />
-          <Reach chosen={chosen} onChange={(ids) => update({ ...draft, chosen: ids })} held={[t.id]} />
+          <Reach
+            chosen={chosen}
+            onChange={(ids) => update({ ...draft, chosen: ids })}
+            held={[t.id]}
+            home={areaOf(d, t)}
+          />
           <div className="acts">
             <Button kind="primary" disabled={!ready} onClick={() => save(true)}>
               {chosen.length > 1 ? '답하고 ' + chosen.length + '개 실행' : '답하고 실행'}
@@ -232,8 +255,12 @@ function Body({ turn }) {
     return (
       <Retry
         t={t}
-        title="진행하지 못하고 멈췄어요."
-        basis={last?.report?.remaining}
+        title={t.blocker || last?.report?.summary || '원인 미확인'}
+        basis={
+          last?.report?.remaining !== t.blocker && last?.report?.remaining !== '없음'
+            ? last?.report?.remaining
+            : undefined
+        }
         label="지시하고 실행"
       />
     );

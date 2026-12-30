@@ -106,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed(post=True):
             return self.send(403, {"error": "현재 서버의 주소로 다시 열어주세요."})
-        if self.path not in ("/api/action", "/api/draft", "/api/catalog"):
+        if self.path not in ("/api/action", "/api/draft", "/api/catalog", "/api/guides", "/api/spec", "/api/page"):
             return self.send(404, {"error": "등록되지 않은 주소입니다."})
         lengths = self.headers.get_all("Content-Length", [])
         if (
@@ -125,6 +125,12 @@ class Handler(BaseHTTPRequestHandler):
             body = decode(raw.decode("utf-8"))
             if self.path == "/api/catalog":
                 return self.send(200, self.server.desk.catalog(body))
+            if self.path == "/api/guides":
+                return self.send(200, self.server.desk.guides(body))
+            if self.path == "/api/spec":
+                return self.send(200, self.server.desk.spec(body))
+            if self.path == "/api/page":
+                return self.send(200, self.server.desk.page(body))
             if self.path == "/api/draft":
                 return self.send(200, self.server.desk.compare(body))
             if isinstance(body, dict) and body.get("action") == "shutdown":

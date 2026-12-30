@@ -28,6 +28,26 @@ export const ids = (tasks) => tasks.map((t) => t.id);
 export const filesOf = (t) => [...t.files, ...t.context].map((f) => t.module + '/' + f);
 export const repeated = (d, t) => d.tasks.some((x) => x.id !== t.id && x.module === t.module);
 export const featureOf = (d, t) => d.features.find((f) => f.id === t.feature)?.title || t.feature;
+const featureRow = (d, t) => d.features.find((f) => f.id === t.feature);
+/** The coordinator a thread belongs to; '' is the one without a specification of its own. */
+export const areaOf = (d, t) => featureRow(d, t)?.area || '';
+export const releaseOf = (d, t) => featureRow(d, t)?.release || '';
+export const areaName = (d, key) => d.areas.find((a) => a.id === key)?.title || '코디네이터';
+export const areaPage = (key) => (key ? '~' + key : '');
+/** How the two newest documents of a coordinator compare: counts, and whether they were read. */
+export const specOf = (d, key) => d.specs?.[key];
+export const threadsOf = (d, key) => d.tasks.filter((t) => areaOf(d, t) === key);
+/** A conversation holds what was said there and what happened to its own threads. */
+export const heard = (d, m, key) =>
+  m.area !== undefined || !m.tasks.length
+    ? (m.area || '') === key
+    : m.tasks.some((id) => d.tasks.some((t) => t.id === id && areaOf(d, t) === key));
+export const areasOf = (d) => [
+  ...d.areas.map((a) => a.id),
+  ...(!d.areas.length || threadsOf(d, '').length || d.messages?.some((m) => heard(d, m, ''))
+    ? ['']
+    : []),
+];
 export const names = (d, keys = []) =>
   keys.map((k) => d.tasks.find((t) => t.id === k)?.module || k).join(', ');
 export const allRuns = (d) => [...d.tasks.flatMap((t) => t.history), ...d.reviews];
@@ -43,11 +63,15 @@ export const reviewing = (d, t) => d.reviews.some((r) => r.state === 'running' &
 export const freshReviews = (d) =>
   d.reviews.filter(
     (r, i, a) =>
-      !r.stale &&
-      a.findIndex(
-        (x) => !x.stale && x.feature === r.feature && x.files.join('\n') === r.files.join('\n'),
-      ) === i,
+      r.current ??
+      (!r.stale &&
+        a.findIndex(
+          (x) => !x.stale && x.feature === r.feature && x.files.join('\n') === r.files.join('\n'),
+        ) === i),
   );
+
+export const reviewOf = (d, t) =>
+  freshReviews(d).find((r) => covers(r, t)) || d.reviews.find((r) => covers(r, t));
 
 const asks = {
   question: [0, '답변 필요'],
@@ -225,3 +249,31 @@ export function ConfirmButtons({ submit, disabled = false, title = '확인', kin
     </>
   );
 }
+
+export const groups = ['내 차례', '진행 중', '시작 전', '멈춤', '끝남'];
+/** Where a thread stands, in the words every screen uses. */
+export function standing(d, t, mine) {
+  const s = current(d, t),
+    own = mine.filter((x) => x.t.id === t.id);
+  const group = own.length
+    ? 0
+    : s === 'running' || s === 'queued' || (s === 'done' && reviewing(d, t))
+      ? 1
+      : s === 'done'
+        ? 4
+        : s === 'stopped'
+          ? 3
+          : 2;
+  const note = own.length
+    ? own[0].kind === 'finding'
+      ? '지적 ' + own.length + '건'
+      : own[0].label
+    : s === 'queued'
+      ? '차례 기다림'
+      : group === 1 && s === 'done'
+        ? '리뷰 중'
+        : '';
+  const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
+  return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };
+}
+export const withModel = (v) => modelName(v) + (v ? ' ' + (labels[v.effort] || v.effort) : '');

@@ -79,7 +79,7 @@ def scope(b, ids):
     return modules
 
 
-def catalog(root, allowed=None):
+def catalog(root, allowed=None, foreign=()):
     """Bounded, filename-only inventory. Do not follow hidden, linked or external paths."""
     work = root / "work"
     require(work.resolve() == work and work.is_dir(), "작업 폴더를 확인하세요.")
@@ -88,7 +88,7 @@ def catalog(root, allowed=None):
     scanned = 0
     truncated = False
     for folder in sorted(work.iterdir(), key=lambda p: p.name.casefold()):
-        if allowed is not None and folder.name not in allowed:
+        if folder.name.casefold() in foreign or (allowed is not None and folder.name not in allowed):
             continue
         try:
             tag(folder.name)
@@ -225,12 +225,18 @@ def commit(root, b, body):
         msg["resolution"] = {"state": "discarded"}
         return None, []
     plan = validate(body.get("plan"), scope(b, msg["tasks"]) if msg else None)
+    from . import areas
+
+    area = areas.check(b, msg.get("area") if msg else body.get("area"))
+    areas.own(b, area, [t["module"] for t in plan["tasks"]])
     feature = next_id("F", {f["id"].casefold() for f in b["features"]})
     existing = {t["id"].casefold() for t in b["tasks"]}
     for task in plan["tasks"]:
         task["id"] = next_id("T", existing)
     records.add_plan(root, b, dict(plan, id=feature))
     b["features"][-1]["requires_files"] = True
+    if area is not None:
+        b["features"][-1]["area"] = area
     ids = [t["id"] for t in plan["tasks"]]
     if msg:
         msg["resolution"] = {"state": "registered", "feature": feature, "tasks": ids}
@@ -245,6 +251,40 @@ def intent(text):
             re.IGNORECASE,
         )
     )
+
+
+def split(changes, catalog):
+    """Offline example: give each change to the module that its own words name."""
+    groups = {}
+    for item in changes:
+        words = " ".join((item["heading"], item["old"], item["new"])).casefold()
+        module = next((m for m in catalog if m.casefold() in words and catalog[m]), None)
+        if module:
+            groups.setdefault(module, []).append(item)
+    if not groups:
+        return None
+    tasks = []
+    for module, items in groups.items():
+        marks = ", ".join(str(i["n"]) for i in items)
+        places = ", ".join("p." + str(i["page"] or i["old_page"]) for i in items)
+        tasks.append(
+            {
+                "module": module,
+                "goal": (items[0]["heading"] or module) + " 변경 반영",
+                "files": catalog[module][:1],
+                "accept": "바뀐 사양 문구와 결과가 일치하는지 확인하고 근거를 적는다.",
+                "source": f"변경 {marks} · {places}",
+                "question": "",
+            }
+        )
+    left = [str(i["n"]) for i in changes if all(i not in g for g in groups.values())]
+    return {
+        "reply": f"{len(tasks)}개 작업으로 나눴어요."
+        + (f" 변경 {', '.join(left)}은 담당 모듈을 찾지 못했어요." if left else ""),
+        "action": "plan",
+        "tasks": [],
+        "plan": {"title": "사양 변경 반영", "tasks": tasks},
+    }
 
 
 def suggest(packet):
@@ -266,6 +306,9 @@ def suggest(packet):
         "tasks": [],
         "reply": "어느 모듈에서 무엇을 바꿀까요? 대상 파일과 완료 조건을 함께 알려주세요.",
     }
+    changes = (packet.get("spec_changes") or {}).get("items", [])
+    if changes and not names and re.search(r"변경", text):
+        return split(changes, catalog) or ask
     if not names:
         return ask
     goal = re.sub(

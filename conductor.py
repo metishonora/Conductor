@@ -116,6 +116,13 @@ def prepare(root, args):
     if demo or args.sample:
         sample(root, demo)
     if demo:
+        shutil.copytree(BASE / "examples/specs", root / "specs", dirs_exist_ok=True)
+        with records.transaction(root) as (b, ds):
+            b["release"] = "2.3"
+            b["areas"] = [{"id": "A01", "title": "Light"}, {"id": "A02", "title": "Body"}]
+            for f in b["features"]:
+                f.update(area="A01" if f["id"] == "F01" else "A02", release="2.3")
+            runner.commit(root, b, ds)
         jobs = runner.run(root, "F01", simulations={"T01": {"delay": 0.55}, "T02": {"delay": 0.18}})
         jobs += runner.run(root, "F02", simulations={"T03": {"failed_test": True}})
         require(len(jobs) == 5 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")

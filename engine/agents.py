@@ -72,10 +72,23 @@ def schema_of(review):
 SESSION_PATTERN = r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}"
 
 
-def worker_input(task, ds, previous):
+def fixed(role):
+    """Rules every run of this role receives. The editable guide cannot remove them."""
+    return "" if role == "review" else read_text(BASE / "templates/AGENTS.md").strip()
+
+
+def guided(role, guide):
+    if not guide:
+        return fixed(role)
+    note = "\n\n아래 역할 지침이 위 규칙이나 출력 형식과 다르면 위 규칙과 출력 형식을 따른다.\n\n"
+    return fixed(role) + note + guide if fixed(role) else guide
+
+
+def worker_input(task, ds, previous, guide="", changes=None):
     return {
-        "instructions": read_text(BASE / "templates/AGENTS.md"),
+        "instructions": guided(task["role"], guide),
         "task": task,
+        **({"spec_changes": changes} if changes else {}),
         "decisions": [
             {k: d[k] for k in ("id", "answer", "source", "replaces")}
             for d in current_decisions(ds, task)
@@ -85,11 +98,9 @@ def worker_input(task, ds, previous):
     }
 
 
-def review_input(snapshot):
+def review_input(snapshot, guide):
     return {
-        "instructions": read_text(BASE / "skills/final-code-review/SKILL.md")
-        .split("---", 2)[-1]
-        .strip(),
+        "instructions": guided("review", guide),
         "files": {name: item["text"] for name, item in snapshot.items()},
         "output": REVIEW_CONTRACT,
     }
@@ -220,8 +231,10 @@ def command(settings, profile, session, write, review=False, schema=None, *, mar
         cmd += ["--permission-mode", "acceptEdits"]
     if schema:
         cmd += ["--json-schema", encode(schema_of(review))]
+    # The role guide replaces skills installed for the person.
+    cmd += ["--disable-slash-commands"]
     if review:
-        cmd += ["--no-session-persistence", "--disable-slash-commands"]
+        cmd += ["--no-session-persistence"]
     if session:
         cmd += ["--resume", session]
     return cmd

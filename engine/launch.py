@@ -197,12 +197,13 @@ def verify_options(
         required.update(["--effort", "--disallowedTools"])
     elif driver == "claude":
         required.update(["--effort", "--tools", "--output-format", "--strict-mcp-config", "-p"])
+        required.add("--disable-slash-commands")
         if resume:
             required.add("--resume")
         if write:
             required.add("--permission-mode")
         if review:
-            required.update(["--no-session-persistence", "--disable-slash-commands"])
+            required.add("--no-session-persistence")
     else:
         require(driver == "antigravity", "지원하지 않는 CLI입니다.")
         required.update(

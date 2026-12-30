@@ -56,7 +56,7 @@ def init(root, project, mode, *, zsh=False):
         "빈 폴더를 지정하세요. 기존 자료는 유지했습니다.",
     )
     root.mkdir(parents=True, exist_ok=True)
-    for name in ("work", "results", ".locks"):
+    for name in ("work", "results", "specs", ".locks"):
         (root / name).mkdir()
     atomic(root / "config.toml", template(mode, zsh=zsh))
     instructions = read_text(BASE / "templates/CLAUDE.md")
@@ -170,7 +170,10 @@ def add_plan(root, b, plan):
             except OSError:
                 pass
         raise
-    b["features"].append({"id": feature, "title": title})
+    added = {"id": feature, "title": title}
+    if b.get("release"):
+        added["release"] = b["release"]
+    b["features"].append(added)
     b["tasks"].extend(tasks)
 
 
@@ -399,6 +402,9 @@ def load(root):
     for f in b["features"]:
         require(type(f.get("requires_files", False)) is bool, "파일 준비 조건을 확인하세요.")
         label(f["title"], "기능 이름", 150)
+    from .areas import validate as validate_areas
+
+    validate_areas(b)
     seen = set()
     for d in ds:
         tag(d["id"])
