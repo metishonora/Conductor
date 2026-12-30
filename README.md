@@ -1,8 +1,18 @@
-# Conductor Phase 2.3.1
+# Conductor Phase 2.4
 
 브라우저에서 원하는 변경을 말하고 모듈별 제안을 수정한 뒤 등록하세요. 등록한 작업은 별도로 실행합니다. 진행 상황과 코드 리뷰, 결정 기록이 같은 작업 폴더에 남습니다.
 
-[개발 환경](DEVELOPMENT.md) · [구현 근거](IMPLEMENTATION_RATIONALE.md) · [사용성 점검](PREVIEW_REVIEW.md)
+[2.4 동작과 화면 연결](PHASE24.md) · [개발 환경](DEVELOPMENT.md) · [구현 근거](IMPLEMENTATION_RATIONALE.md) · [사용성 점검](PREVIEW_REVIEW.md)
+
+## 2.4에서 먼저 확인할 것
+
+같은 기능의 LightCtrl이 보류돼도 SignalRx 구현이 완료되면 SignalRx 리뷰가 먼저 대기열에 들어갑니다. 두 모듈이 모두 완료되면 자동 리뷰는 각각 한 건입니다. 여러 모듈의 통합 리뷰는 사용자가 요청할 때만 실행합니다.
+
+```sh
+python -BS tests/phase24.py
+```
+
+임시 폴더에서 모의 CLI와 로컬 서버로 9개 항목을 검사합니다. 실제 모델을 호출하지 않습니다. 기존 브라우저 화면을 유지한 엔진 브랜치입니다. 새 스레드 화면 연결 전에도 `python conductor.py -w demo status`에서 실행 번호를 찾고 `python conductor.py -w demo status --run R0003`처럼 리뷰 전문을 확인할 수 있습니다. 번호는 실제 출력에 맞춰 바꾸세요.
 
 ## Zsh 연동 점검
 

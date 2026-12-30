@@ -1,6 +1,6 @@
 # 개발과 재현
 
-[Phase 2.3.1 변경 내역 및 이전 구현 근거](IMPLEMENTATION_RATIONALE.md)
+[Phase 2.4 구현 근거](IMPLEMENTATION_RATIONALE.md) · [합성 상태와 화면 연결](PHASE24.md)
 
 제품 실행에는 Python 3.9 이상과 브라우저가 필요합니다. 런타임은 표준 라이브러리와 동봉한 TOML 파서로 구성됩니다. UI 소스 변경과 브라우저 및 대체 CLI 시험에는 Node.js를 사용합니다. Zsh 시험에는 Zsh 5.9를 사용했습니다.
 
@@ -14,6 +14,8 @@
 | `engine/runner.py` / `staging.py` | 세션 연결, 작업 사본 준비, 변경 확인·적용, 독립 리뷰 |
 | `engine/drafts.py` / `publication.py` | 명시적 비교·적용·폐기, 전후 해시 및 중단 복구 |
 | `engine/agents.py` / `process.py` | CLI 실행과 종료, 출력 계약 검증, 실패 분류 |
+| `engine/progress.py` | 허용된 Codex 이벤트만 실행별로 기록하고 조회 시 재검사 |
+| `engine/reviews.py` | 모듈별 완료 조건, 파일 버전, 중복 방지, 수정 지적의 유효성 |
 | `engine/launch.py` / `engine/zsh_bridge.zsh` / `engine/doctor.py` | Zsh 시작, 명령별 옵션 선택과 노출 정보를 제한한 진단 |
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
@@ -28,6 +30,7 @@
 node ui/build.mjs
 python3 -BS -m unittest discover -s tests -v
 python3 -BS tests/loopback.py
+python3 -BS tests/phase24.py --samples
 python3 -BS check.py
 node tests/ui.mjs
 node tests/dashboard.mjs
@@ -38,4 +41,4 @@ python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 
 ## Git 전달
 
-현재 전달 단위는 Git 브랜치입니다. 실제 설정, 작업 폴더, 대화, 세션, 로그, 시험 출력은 커밋하지 않습니다. 기존 `tools/package.py`와 압축 파일을 쓰는 이전 시험은 2.3.1 전달 절차에서 제외합니다.
+현재 전달 단위는 Git 브랜치입니다. 실제 설정, 작업 폴더, 대화, 세션, 로그, 시험 출력은 커밋하지 않습니다. 기존 `tools/package.py`와 압축 파일을 쓰는 이전 시험은 2.4 전달 절차에서 제외합니다.
