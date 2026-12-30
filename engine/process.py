@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import signal
 import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
-from .common import Problem, atomic, now, require, tag
+from .common import BASE, Problem, atomic, now, require, tag
 
+ZSH_BRIDGE = BASE / "engine/zsh_bridge.zsh"
 LOG_LIMIT = 20
 # Keep only these codes. Never interpolate stderr into user-visible text or files.
 EXIT_CATEGORIES = {
@@ -124,6 +127,53 @@ def terminate(proc):
         proc.kill()
 
 
+class InvocationError(Problem):
+    """Keep the exit status separate from translated, redacted error messages."""
+
+    def __init__(self, message, reason, returncode=None):
+        super().__init__(message)
+        self.reason = reason
+        self.returncode = returncode
+
+
+class ShellCheckError(Problem):
+    """Only fixed stage names and safe hints about the bridge, never its output."""
+
+
+def is_bridge(exe):
+    return exe[1:4] == ["-fi", "+m", ZSH_BRIDGE.as_posix()]
+
+
+def bridge_payload(raw, token):
+    """Discard only shell output outside one unambiguous per-invocation pair."""
+    begin = f"conductor:{token}:begin".encode("ascii")
+    end = f"conductor:{token}:end".encode("ascii")
+    if not raw:
+        raise ShellCheckError("NO_OUTPUT · Zsh가 결과를 출력하지 않았습니다.")
+    first, last = raw.find(begin), raw.find(end)
+    if first == -1:
+        raise ShellCheckError("FRAME_START · Zsh가 응답 시작 표시를 보내지 않았습니다.")
+    if last == -1:
+        raise ShellCheckError("FRAME_END · Zsh가 응답 종료 표시를 보내지 않았습니다.")
+    if first >= last or raw.rfind(begin) != first or raw.rfind(end) != last:
+        raise ShellCheckError("FRAME_ORDER · Zsh 응답 표시가 중복되거나 순서가 다릅니다.")
+    return raw[first + len(begin) : last]
+
+
+def native_argv(exe):
+    # Windows starts a program with one command line. Avoid passing empty
+    # arguments and literal JSON quotes through two different parsers.
+    if os.name != "nt" or not is_bridge(exe):
+        return exe
+    return encode_bridge_args(exe)
+
+
+def encode_bridge_args(exe):
+    args = exe[6:]
+    require(all("\0" not in arg for arg in args), "Zsh 인수에 잘못된 문자가 있습니다.")
+    return [*exe[:6], "--encoded", str(len(args)), *("x" + quote(arg, safe="") for arg in args)]
+
+
 def invoke(exe, cwd, stdin, timeout, marker, log):
     """Keep stdin/stdout as pipes. A watcher can stop even a CLI not consuming stdin."""
     require(not marker.exists(), "작업을 시작하기 전에 중지했습니다.")
@@ -132,9 +182,15 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
         if os.name == "nt"
         else {"start_new_session": True}
     )
+    argv = native_argv(exe)
+    # Only piped bridge calls use framing. Interactive terminals and direct
+    # executables retain their original argument and output contracts.
+    token = secrets.token_hex(16) if is_bridge(exe) else None
+    if token:
+        argv = [*argv[:6], "--frame", token, *argv[6:]]
     try:
         proc = subprocess.Popen(
-            exe,
+            argv,
             cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -144,7 +200,9 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
         )
     except OSError as e:
         failure(log, "start")
-        raise Problem("CLI를 시작할 수 없습니다. 등록된 실행 파일을 확인하세요.") from e
+        raise InvocationError(
+            "CLI를 시작할 수 없습니다. 등록된 실행 파일을 확인하세요.", "start"
+        ) from e
 
     deadline = time.monotonic() + timeout
     done = threading.Event()
@@ -175,7 +233,10 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
     elif proc.returncode:
         reason, hint = classify(stderr)
         failure(log, reason, proc.returncode)
-        raise Problem(f"CLI 종료 코드 {proc.returncode} · {hint}")
+        raise InvocationError(f"CLI 종료 코드 {proc.returncode} · {hint}", reason, proc.returncode)
     require(not marker.exists(), "요청에 따라 작업을 중지했습니다.")
-    require(not expired.is_set(), "작업 제한 시간 초과 · 변경 파일과 남은 프로세스를 확인하세요.")
-    return output
+    if expired.is_set():
+        raise InvocationError(
+            "작업 제한 시간 초과 · 변경 파일과 남은 프로세스를 확인하세요.", "timeout"
+        )
+    return bridge_payload(output, token) if token else output

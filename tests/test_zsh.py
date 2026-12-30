@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from test_workflow import cli
 
-from engine import launch, records, runner
+from engine import launch, process, records, runner
 from engine.common import BASE, Problem, atomic, read_text
 from engine.desk import Desk
 
@@ -77,7 +77,100 @@ agy() { cd_fixture agy --wrapper-option "$@"; }
 """
 
 
+# Zsh -i can run title hooks before top-level commands, long after .zshrc.
+# Neither their unbroken control sequences nor their fake help is CLI output.
+HOOKS = r"""
+preexec() { print -rn -- $'\e]0;SYNTHETIC_TITLE\a'; }
+_cd_test_hook() { print -rn -- 'SYNTHETIC_PREFIX'; }
+preexec_functions=(_cd_test_hook)
+TRAPEXIT() { print -r -- $'SYNTHETIC_SUFFIX\n  --output-schema <FILE>'; }
+"""
+
+
 class Options(unittest.TestCase):
+    def test_windows_cleanup_retries_only_removal(self):
+        busy = PermissionError("private")
+        busy.winerror = 32
+        with patch.object(launch.tempfile, "TemporaryDirectory") as make:
+            folder = make.return_value
+            folder.cleanup.side_effect = [busy, None]
+            with launch.scratch("test-") as path:
+                self.assertEqual(path, folder.name)
+            self.assertEqual(folder.cleanup.call_count, 2)
+            folder.cleanup.side_effect = OSError("private")
+            with self.assertRaisesRegex(Problem, "original"), launch.scratch("test-"):
+                raise Problem("original")
+
+    def test_only_one_complete_response_is_accepted(self):
+        key = "a" * 32
+        begin = f"conductor:{key}:begin".encode()
+        end = f"conductor:{key}:end".encode()
+        payload = b'\xef\xbb\xbf{"x":"conductor:end"}\r\nSYNTHETIC_INSIDE'
+        response = begin + payload + end
+        self.assertEqual(process.bridge_payload(b"\xffSYNTHETIC" + response + b"\x1b[0m", key), payload)
+        for raw, code in (
+            (b"", "NO_OUTPUT"),
+            (end, "FRAME_START"),
+            (begin, "FRAME_END"),
+            (end + begin, "FRAME_ORDER"),
+            (response + end, "FRAME_ORDER"),
+            (response * 2, "FRAME_ORDER"),
+            (begin + response, "FRAME_ORDER"),
+            (response.replace(key.encode(), b"b" * 32), "FRAME_START"),
+        ):
+            with self.subTest(code=code):
+                with self.assertRaisesRegex(launch.ShellCheckError, "^" + code) as error:
+                    process.bridge_payload(raw, key)
+                self.assertNotIn("SYNTHETIC", str(error.exception))
+
+    def test_check_accepts_translated_windows_newlines(self):
+        sample = 'conductor:check\n\n{"text":"a b"}\n한글\n입력 확인\nconductor:end\n'
+        for newline in ("\r\n", "\r\r\n"):
+            raw = sample.replace("\n", newline).encode("utf-8-sig")
+            with patch.object(launch, "invoke", return_value=raw):
+                launch.check_shell("zsh")
+
+    def test_d0_faults_are_distinct_and_redacted(self):
+        ok = 'conductor:check\n\n{"text":"a b"}\n한글\n입력 확인\nconductor:end\n'
+        cases = {
+            "NO_OUTPUT": "",
+            "OUTPUT_HEAD": "SYNTHETIC\n" + ok,
+            "OUTPUT_TAIL": ok + "SYNTHETIC",
+            "ARGV": ok.replace("\n\n", "\n"),
+            "EMPTY": ok.replace("\n\n", "\nSYNTHETIC\n"),
+            "JSON": ok.replace('"', ""),
+            "UTF8": ok.replace("한글", "??"),
+            "STDIN": ok.replace("입력 확인", "SYNTHETIC"),
+        }
+        for code, raw in cases.items():
+            with self.subTest(code=code), patch.object(launch, "_probe", return_value=raw):
+                with self.assertRaisesRegex(launch.ShellCheckError, "^" + code + " ·") as error:
+                    launch.check_shell("zsh")
+                self.assertNotIn("SYNTHETIC", str(error.exception))
+        for reason in ("start", "timeout"):
+            exc = process.InvocationError("SYNTHETIC", reason)
+            with patch.object(launch, "_probe", side_effect=exc):
+                with self.assertRaisesRegex(launch.ShellCheckError, "^" + reason.upper()) as error:
+                    launch.check_shell("zsh")
+                self.assertNotIn("SYNTHETIC", str(error.exception))
+
+    def test_windows_only_encodes_bridge_arguments(self):
+        direct = ["claude.exe", "-p", "--tools", "", "--json-schema", '{"text":"한글"}']
+        bridge = launch.command("zsh.exe", "claude") + direct[1:]
+        with patch.object(process, "os") as host:
+            host.name = "nt"
+            self.assertEqual(process.native_argv(direct), direct)
+            wrapped = process.native_argv(bridge)
+            self.assertEqual(wrapped[:6], bridge[:6])
+            self.assertEqual(wrapped[6:8], ["--encoded", "5"])
+            self.assertEqual(wrapped[10], "x")
+            for token in wrapped[8:]:
+                self.assertRegex(token, r"^x[a-zA-Z0-9_.%~-]*$")
+            with self.assertRaises(Problem):
+                process.native_argv(bridge + ["bad\0value"])
+            host.name = "posix"
+            self.assertEqual(process.native_argv(bridge), bridge)
+
     def test_no_silent_loss_of_effort_or_review_protection(self):
         self.assertEqual(
             launch.codex_options({"--effort", "--no-read-memories", "--web-search"}, "high", True),
@@ -210,6 +303,62 @@ class Shell(unittest.TestCase):
         self.assertFalse(self.trace.exists())
         self.assertEqual(before, {f: f.read_bytes() for f in self.root.rglob("*") if f.is_file()})
 
+    def test_terminal_hooks_are_outside_diagnosis_and_help(self):
+        atomic(self.rc, RC + HOOKS + "TRAPDEBUG() { print -rn -- SYNTHETIC_DEBUG; }\n")
+        out = self.doctor()
+        for code in range(5):
+            self.assertIn(f"D{code} O", out)
+        self.assertIn("DOCTOR OK", out)
+        self.assertFalse(self.trace.exists())
+        # An option printed by the shell at exit must not satisfy a required flag.
+        atomic(self.rc, RC.replace("--output-schema", "--absent") + HOOKS)
+        self.assertIn("D1 X", self.doctor(code=1))
+
+    def test_exec_wrapper_bytes_and_nonzero_exit_survive_hooks(self):
+        atomic(
+            self.rc,
+            HOOKS
+            + r"""
+alias codex='exec cat'
+agy() { print -rn -- SYNTHETIC_INCOMPLETE; exit 47; }
+""",
+        )
+
+        def call(driver):
+            return process.invoke(
+                launch.command(ZSH, driver),
+                self.home,
+                "한글 no newline",
+                5,
+                self.home / "stop",
+                self.home / "failure.log",
+            )
+
+        self.assertEqual(call("codex"), "한글 no newline".encode())
+        with self.assertRaises(process.InvocationError) as error:
+            call("antigravity")
+        self.assertEqual(error.exception.returncode, 47)
+        self.assertNotIn("SYNTHETIC", str(error.exception))
+        self.assertNotIn("SYNTHETIC", read_text(self.home / "failure.log"))
+
+    @unittest.skipUnless(NODE, "Node required for the synthetic agent")
+    def test_encoded_worker_preserves_payload_and_rejects_noise_inside_it(self):
+        atomic(self.rc, RC + HOOKS)
+        with patch.object(process, "native_argv", process.encode_bridge_args):
+            self.run_and_resume("sol")
+            # Text emitted inside the wrapper still invalidates its JSON stream.
+            atomic(
+                self.rc,
+                RC.replace(
+                    'command "$CD_TEST_NODE"', 'print SYNTHETIC_INVALID\n  command "$CD_TEST_NODE"'
+                )
+                + HOOKS,
+            )
+            job = runner.run_one(self.root, "T02", live=True)
+            self.assertEqual(job["state"], "failed")
+            self.assertNotIn("SYNTHETIC", job["error"])
+            self.assertEqual(len(records.sessions(self.root)), 1)
+
     def test_absent_wrapper_does_not_fall_back_to_executable(self):
         # Put a synthetic standalone CLI first on PATH. It must never be called.
         fallback = self.home / "codex"
@@ -263,15 +412,73 @@ class Shell(unittest.TestCase):
         )
         self.assertIn("DOCTOR OK", self.doctor())
 
+    def test_d0_profile_short_circuit_and_empty_exit(self):
+        atomic(self.rc, "exit 0\n")
+        self.assertIn("D0 X · NO_OUTPUT", self.doctor(code=1))
+        atomic(self.home / ".zshenv", "print SYNTHETIC >&2\nreturn 1\n")
+        out = self.doctor(code=1)
+        self.assertIn("D0 X · ZSHENV", out)
+        self.assertNotIn("D1 ", out)
+        self.assertFalse(self.trace.exists())
+
+    def test_d0_uses_actual_argument_expansion_despite_ksh_arrays(self):
+        atomic(self.rc, RC + "setopt ksharrays\n")
+        self.assertIn("DOCTOR OK", self.doctor())
+        with patch.object(process, "native_argv", process.encode_bridge_args):
+            launch.check_shell(ZSH)
+            self.assertEqual(launch.inspect_cli(ZSH, "codex")[0], "alias")
+
+    def test_windows_argument_roundtrip_and_unmodified_stdin(self):
+        atomic(
+            self.rc,
+            r"""codex() {
+  builtin printf '%s\0' "$@"
+  cat
+}
+""",
+        )
+        args = [
+            "",
+            '{"name":"한글 공백 & 😀","a":[1,2]}',
+            "100%20%00",
+            r"\x41\c",
+            "x\n\n",
+            '"',
+            "C:\\한글 폴더\\file\\",
+            "$(touch SHOULD_NOT_EXIST)",
+            "Edit(/work/**)",
+            "~user",
+            "-",
+        ]
+        cmd = process.encode_bridge_args(launch.command(ZSH, "codex") + args)
+        payload = b"same stdin\n"
+        p = subprocess.run(
+            cmd, check=False, cwd=self.home, input=payload, capture_output=True, timeout=8
+        )
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(p.stdout, b"".join(x.encode() + b"\0" for x in args) + payload)
+        self.assertFalse((self.home / "SHOULD_NOT_EXIST").exists())
+
+    def test_malformed_windows_tokens_stop_before_profile(self):
+        atomic(self.rc, 'print -r bad > "$CD_TEST_DIR/invoked"\n')
+        prefix = launch.command(ZSH, "codex", "check") + ["--encoded"]
+        for bad in [["2", "x"], ["1", "x%2"], ["1", "x%00"], ["1", "x\\c"], ["1", "x%QQ"]]:
+            with self.subTest(bad=bad):
+                p = subprocess.run(
+                    prefix + bad, check=False, cwd=self.home, input=b"", capture_output=True, timeout=8
+                )
+                self.assertEqual(p.returncode, 117)
+        self.assertFalse(self.trace.exists())
+
     def test_startup_failure_blocks_even_an_existing_alias(self):
         atomic(self.rc, RC + "return 1\n")
-        self.assertIn("D0 X", self.doctor(code=1))
+        self.assertIn("D0 X · ZSHRC", self.doctor(code=1))
         self.assertEqual(runner.run_one(self.root, "T01", live=True)["state"], "failed")
         self.assertFalse(self.trace.exists())
 
     def test_relative_dot_directory_is_rejected(self):
         with patch.dict(os.environ, ZDOTDIR="."):
-            self.assertIn("D0 X", self.doctor(code=1))
+            self.assertIn("D0 X · HOME", self.doctor(code=1))
 
     def test_config_roles_and_unapproved_status(self):
         atomic(self.config, self.cfg.replace("approved = true", "approved = false"))
@@ -294,7 +501,7 @@ class Shell(unittest.TestCase):
         atomic(self.config, "SYNTHETIC = 'do not print'")
         self.assertIn("D5 X", self.doctor("-w", str(self.root), code=1))
         atomic(self.rc, "print SYNTHETIC >&2\nexit 81\n")
-        self.assertIn("D0 X", self.doctor(code=1))
+        self.assertIn("D0 X · EXIT · Zsh가 코드 81", self.doctor(code=1))
 
     def test_argv_are_not_reparsed_and_profile_cannot_consume_input(self):
         atomic(
@@ -346,6 +553,26 @@ codex() { print -rl -- "$@"; cat; }
         atomic(self.rc, RC)
         cli(self.root, "--live", "coordinator")
         self.assertIn("--disallowedTools Edit(/work/**)", read_text(self.trace))
+
+    @unittest.skipUnless(NODE, "Node required for the synthetic agent")
+    def test_two_module_live_proposal(self):
+        desk = Desk(self.root, live=True)
+        desk.action(
+            {
+                "action": "chat",
+                "tasks": [],
+                "nonce": "l2-01",
+                "stamps": {},
+                "text": "SignalRx와 LightCtrl 경계값 점검 작업을 모듈별로 등록해줘. 구현 담당은 Codex로 지정해줘.",
+            }
+        )
+        self.assertTrue(desk.talk())
+        state = desk.state()
+        msg = state["messages"][-1]
+        self.assertEqual(msg["state"], "done", msg)
+        tasks = msg["proposal"]["plan"]["tasks"]
+        self.assertEqual([t["files"] for t in tasks], [["SignalRx.c"], ["LightCtrl.c"]])
+        self.assertFalse(state["jobs"])
 
     @unittest.skipUnless(NODE, "Node required for the synthetic agent")
     def test_coordinator_empty_tools_and_claude_resume(self):

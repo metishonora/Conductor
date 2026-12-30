@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import tempfile
 import time
 from pathlib import Path
 
@@ -27,6 +26,8 @@ spec_changes는 두 사양 버전을 프로그램으로 비교한 목록이다. 
 새 작업을 나누거나 등록하라는 명시적 요청이면 plan으로 제안한다. tasks는 빈 배열, plan은 기능 이름과 작업 목록으로 채운다.
 작업마다 모듈명, 목표, 완료 조건, 대상 파일, 근거와 필요 시 질문을 적는다. ID는 만들지 않는다.
 catalog에는 모듈과 파일 이름만 있다. 등록된 파일명 또는 사용자가 명시한 파일을 쓰고 파일 내용은 추측하지 않는다.
+files와 context에는 해당 모듈의 catalog 상대 경로를 그대로 쓴다. 예: SignalRx.c, include/Data.h.
+드라이브, work/, 모듈명 접두사, ./, 역슬래시, 와일드카드는 쓰지 않는다. 참조 파일이 없으면 context는 []다.
 scoped가 참이면 선택한 모듈만 쓴다. 역할은 analysis, implementation, summary 중 하나, 단계는 1 사양, 2 질의, 3 PUML, 4 TOML, 5 구현, 6 리뷰, 7 SIL, 8 실보드다.
 사양의 미확정 사항은 question에 적고, 대상을 정할 수 없으면 none으로 되묻는다. plan 외에는 plan 값을 null로 둔다.
 run이면 briefs에 대상 작업마다 한 건씩 지시를 쓴다. 사용자의 말을 그대로 복사하지 않고 그 스레드가 할 일만 적는다. 이미 전달되는 목표, 완료 조건, 결정은 반복하지 않는다. 그 외에는 briefs를 []로 둔다.
@@ -176,7 +177,7 @@ def validate(reply, packet):
             ids == [] and packet.get("catalog") is not None, "작업 등록 의도를 확인한 뒤 제안하세요."
         )
         allowed = {t["module"] for t in packet["tasks"]} if packet.get("scoped") else None
-        reply["plan"] = planning.validate(reply.get("plan"), allowed)
+        reply["plan"] = planning.validate(reply.get("plan"), allowed, catalog=packet["catalog"])
         return reply
     require(reply.get("plan") is None, "실행과 등록은 따로 요청하세요.")
     require(
@@ -278,6 +279,56 @@ def demo(packet):
     }
 
 
+def error_text(exc):
+    if isinstance(exc, Problem):
+        return str(exc)
+    # No traceback text, exception arguments, file names or runtime-provided identifiers.
+    modules = {
+        "engine.coordinator": "CHAT",
+        "engine.desk": "DESK",
+        "engine.process": "PIPE",
+        "engine.launch": "SHELL",
+        "engine.agents": "PARSE",
+        "engine.planning": "PLAN",
+        "engine.records": "TASK",
+        "engine.settings": "CONFIG",
+        "engine.common": "DATA",
+        "engine.specs": "SPEC",
+        "engine.guides": "GUIDE",
+        "engine.areas": "AREA",
+    }
+    site = "CHAT"
+    frame = exc.__traceback__
+    while frame:
+        code = modules.get(frame.tb_frame.f_globals.get("__name__"))
+        if code:
+            site = f"{code}{frame.tb_lineno}"
+        frame = frame.tb_next
+    kinds = {
+        UnicodeDecodeError: "UTF8",
+        UnicodeEncodeError: "ENCODE",
+        PermissionError: "ACCESS",
+        FileNotFoundError: "MISSING",
+        KeyError: "KEY",
+        TypeError: "TYPE",
+        ValueError: "VALUE",
+        AttributeError: "ATTR",
+        RuntimeError: "RUNTIME",
+        OSError: "IO",
+        IndexError: "INDEX",
+        NameError: "NAME",
+        RecursionError: "DEPTH",
+    }
+    kind = kinds.get(type(exc), "OTHER")
+    if isinstance(exc, OSError):
+        number = getattr(exc, "winerror", None)
+        if type(number) is int:
+            kind += f"-WIN{number}"
+        elif type(exc.errno) is int:
+            kind += f"-E{exc.errno}"
+    return f"코디네이터 요청 실패 · {site}-{kind}"
+
+
 def respond(root, settings, mode, msg, packet, live, guide=""):
     profile = msg["requested"]
     settings.preflight(mode, live, profile)
@@ -312,7 +363,7 @@ def respond(root, settings, mode, msg, packet, live, guide=""):
         cmd += ["--json-schema", encode(schema())]
     log = log_file(root, msg["id"])
     try:
-        with tempfile.TemporaryDirectory(prefix="conductor-chat-") as tmp:
+        with launch.scratch("conductor-chat-") as tmp:
             output = invoke(
                 cmd,
                 Path(tmp),

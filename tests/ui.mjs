@@ -20,6 +20,17 @@ with patch.object(agents,"call",side_effect=foreign):
     row=runner.run_one(Path(sys.argv[1]).resolve(),"T01",redo=True,simulation={"fix":"fixture"})
 assert row["state"]=="failed",row
 `;
+// An answer that never came. The board keeps a safe code, not the cause.
+const unanswered = String.raw`
+import sys
+from pathlib import Path
+from engine import records
+root=Path(sys.argv[1]).resolve()
+with records.transaction(root) as (b,_):
+    m=[x for x in b["desk"]["messages"] if x["role"]=="coordinator"][-1]
+    m.update(state="failed",text="코디네이터 요청 실패 · CHAT312-TYPE",proposal=None)
+    records.save(root,b)
+`;
 const sizes = [
   [320, 710],
   [390, 844],
@@ -337,6 +348,13 @@ await scene(async ({ p, shot, root }) => {
   await (await tell('Body', '진행 상황 알려줘')).press('Enter');
   await p.locator('.theirs').getByText('DoorLock').waitFor();
   assert.doesNotMatch(await p.locator('.theirs').innerText(), /SignalRx/);
+  const broken = spawnSync('python3', ['-BS', '-c', unanswered, root], { cwd: home, encoding: 'utf8' });
+  assert.equal(broken.status, 0, broken.stderr);
+  await p.locator('.theirs code').getByText('CHAT312-TYPE').waitFor();
+  await check('unanswered');
+  await click('다시 보내기');
+  await p.locator('.theirs').nth(1).getByText('DoorLock').waitFor();
+  assert.equal(await button('다시 보내기').count(), 0);
   await lead('Light').click();
   assert.equal(await p.locator('.mine, .theirs').count(), 0);
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Light에만 쓰던 말');

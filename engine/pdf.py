@@ -12,7 +12,6 @@ import itertools
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 import unicodedata
@@ -21,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .common import Problem, decode, encode, require
+from .launch import scratch
 
 DPI = 120
 VIEW_DPI = 110
@@ -42,7 +42,7 @@ def launch(tool, args, file):
         Path(exe).suffix.lower() not in {".bat", ".cmd", ".ps1"},
         "[spec] tool에는 셸 래퍼 대신 실행 파일을 지정하세요.",
     )
-    with tempfile.TemporaryDirectory(prefix="conductor-pdf-") as tmp:
+    with scratch("conductor-pdf-") as tmp:
         try:
             done = subprocess.run(
                 [exe, *args],
@@ -65,7 +65,7 @@ def launch(tool, args, file):
 
 
 def draw(tool, file, number, dpi, suffix):
-    with tempfile.TemporaryDirectory(prefix="conductor-page-") as tmp:
+    with scratch("conductor-page-") as tmp:
         out = Path(tmp) / ("page" + suffix)
         launch(
             tool,
@@ -97,7 +97,7 @@ def words(tool, file):
     steps += [
         {"tool": "text_lines", "args": {"doc": 1, "page": n}} for n in range(1, len(plain) + 1)
     ]
-    with tempfile.TemporaryDirectory(prefix="conductor-script-") as tmp:
+    with scratch("conductor-script-") as tmp:
         script = Path(tmp) / "steps.json"
         script.write_text(encode(steps), encoding="utf-8")
         found = decode(

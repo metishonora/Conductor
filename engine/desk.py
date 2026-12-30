@@ -742,9 +742,7 @@ class Desk:
         except Exception as exc:  # noqa: BLE001 - redact unexpected adapter errors
             change = {
                 "state": "failed",
-                "text": str(exc)
-                if isinstance(exc, Problem)
-                else "답변을 읽을 수 없습니다. CLI 환경을 확인하세요.",
+                "text": coordinator.error_text(exc),
             }
         with records.transaction(self.root) as (b, _):
             target = next(m for m in tickets.book(b)["messages"] if m["id"] == msg["id"])

@@ -208,7 +208,35 @@ function Handed({ m }) {
     </div>
   );
 }
-function Message({ m, previous }) {
+/** Why there was no answer, and the same request once more. */
+function Unanswered({ m, asked }) {
+  const { send, busy, online, interactive } = useApp();
+  const code = m.text.match(/^코디네이터 요청 실패 · ([A-Z0-9-]+)$/)?.[1];
+  const again = () =>
+    send(
+      { action: 'chat', text: asked.text, tasks: asked.tasks || [], ...(asked.area ? { area: asked.area } : {}) },
+      { silent: true },
+    );
+  return (
+    <>
+      <p className="bad">
+        {code ? (
+          <>
+            답을 받지 못했어요. 오류 코드 <code>{code}</code>
+          </>
+        ) : (
+          m.text
+        )}
+      </p>
+      {asked && interactive && (
+        <Button disabled={busy || !online} onClick={again}>
+          다시 보내기
+        </Button>
+      )}
+    </>
+  );
+}
+function Message({ m, previous, latest }) {
   const { d, go, send } = useApp();
   if (m.role === 'system') {
     if (previous?.command) return null; // The command itself already says what was started.
@@ -250,10 +278,10 @@ function Message({ m, previous }) {
             멈추기
           </button>
         </p>
+      ) : m.state === 'failed' ? (
+        <Unanswered m={m} asked={latest && previous?.role === 'user' && !previous.command ? previous : null} />
       ) : (
-        <p className={m.state === 'failed' ? 'bad' : ''}>
-          {m.resolution?.state === 'registered' ? '등록한 작업' : m.text}
-        </p>
+        <p>{m.resolution?.state === 'registered' ? '등록한 작업' : m.text}</p>
       )}
       {m.proposal && <Proposal m={m} />}
     </div>
@@ -387,7 +415,7 @@ export function Coordinator({ area }) {
             </div>
           )}
           {messages.map((m, i) => (
-            <Message key={m.id} m={m} previous={messages[i - 1]} />
+            <Message key={m.id} m={m} previous={messages[i - 1]} latest={m === last} />
           ))}
         </div>
       </div>

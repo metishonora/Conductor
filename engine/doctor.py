@@ -26,8 +26,11 @@ def diagnose(root=None):
         return 1
     try:
         launch.check_shell(shell)
+    except launch.ShellCheckError as exc:
+        print(f"D0 X · {exc}")
+        return 1
     except (Problem, OSError, ValueError):
-        print("D0 X · Zsh 초기화 파일, 표준 입출력 및 한글 인수를 확인하세요.")
+        print("D0 X · LOCAL · 임시 폴더와 Zsh 실행 권한을 확인하세요.")
         return 1
     print("D0 O · Zsh 인수 및 표준 입출력", flush=True)
     schema = settings.output_schema if settings else True
