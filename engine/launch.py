@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from .common import Problem, require
-from .process import ZSH_BRIDGE, InvocationError, invoke
+from .process import ZSH_BRIDGE, InvocationError, ShellCheckError, invoke
 
 NAMES = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
 HELP_TIMEOUT = 12
@@ -54,22 +54,16 @@ def _probe(argv, stdin="", marker=None, timeout=HELP_TIMEOUT):
     # Neither help output nor startup messages are a shareable diagnostic.
     with tempfile.TemporaryDirectory(prefix="conductor-doctor-") as tmp:
         folder = Path(tmp)
-        return (
-            invoke(
-                argv,
-                folder,
-                stdin,
-                min(timeout, HELP_TIMEOUT),
-                marker or folder / "stop",
-                folder / "probe.log",
-            )
-            .decode("utf-8-sig", errors="replace")
-            .replace("\r\n", "\n")
+        raw = invoke(
+            argv,
+            folder,
+            stdin,
+            min(timeout, HELP_TIMEOUT),
+            marker or folder / "stop",
+            folder / "probe.log",
         )
-
-
-class ShellCheckError(Problem):
-    """Only fixed stage names and advice may leave the D0 check."""
+        # A native and a POSIX text layer can both translate newlines.
+        return re.sub(r"\r+\n", "\n", raw.decode("utf-8-sig", errors="replace"))
 
 
 def check_shell(shell):
@@ -100,8 +94,10 @@ def check_shell(shell):
         ) from None
     if not raw:
         raise ShellCheckError("NO_OUTPUT · Zsh가 점검 결과를 출력하지 않았습니다.")
-    if not raw.startswith("conductor:check\n") or not raw.endswith("\nconductor:end\n"):
-        raise ShellCheckError("OUTPUT · Zsh의 시작·종료 출력이나 표준 출력 설정을 확인하세요.")
+    if not raw.startswith("conductor:check\n"):
+        raise ShellCheckError("OUTPUT_HEAD · 진단 구간의 첫 줄이 예상과 다릅니다.")
+    if not raw.endswith("\nconductor:end\n"):
+        raise ShellCheckError("OUTPUT_TAIL · 진단 구간의 마지막 줄이 예상과 다릅니다.")
     fields = raw.split("\n")[1:-2]
     if len(fields) != 4:
         raise ShellCheckError("ARGV · Zsh에서 받은 인수나 출력 줄 수가 다릅니다.")

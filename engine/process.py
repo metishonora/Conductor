@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import signal
 import subprocess
 import threading
@@ -135,10 +136,34 @@ class InvocationError(Problem):
         self.returncode = returncode
 
 
+class ShellCheckError(Problem):
+    """Only fixed stage names and safe hints about the bridge, never its output."""
+
+
+def is_bridge(exe):
+    return exe[1:4] == ["-fi", "+m", ZSH_BRIDGE.as_posix()]
+
+
+def bridge_payload(raw, token):
+    """Discard only shell output outside one unambiguous per-invocation pair."""
+    begin = f"conductor:{token}:begin".encode("ascii")
+    end = f"conductor:{token}:end".encode("ascii")
+    if not raw:
+        raise ShellCheckError("NO_OUTPUT · Zsh가 결과를 출력하지 않았습니다.")
+    first, last = raw.find(begin), raw.find(end)
+    if first == -1:
+        raise ShellCheckError("FRAME_START · Zsh가 응답 시작 표시를 보내지 않았습니다.")
+    if last == -1:
+        raise ShellCheckError("FRAME_END · Zsh가 응답 종료 표시를 보내지 않았습니다.")
+    if first >= last or raw.rfind(begin) != first or raw.rfind(end) != last:
+        raise ShellCheckError("FRAME_ORDER · Zsh 응답 표시가 중복되거나 순서가 다릅니다.")
+    return raw[first + len(begin) : last]
+
+
 def native_argv(exe):
     # Windows starts a program with one command line. Avoid passing empty
     # arguments and literal JSON quotes through two different parsers.
-    if os.name != "nt" or exe[1:4] != ["-fi", "+m", ZSH_BRIDGE.as_posix()]:
+    if os.name != "nt" or not is_bridge(exe):
         return exe
     return encode_bridge_args(exe)
 
@@ -157,9 +182,15 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
         if os.name == "nt"
         else {"start_new_session": True}
     )
+    argv = native_argv(exe)
+    # Only piped bridge calls use framing. Interactive terminals and direct
+    # executables retain their original argument and output contracts.
+    token = secrets.token_hex(16) if is_bridge(exe) else None
+    if token:
+        argv = [*argv[:6], "--frame", token, *argv[6:]]
     try:
         proc = subprocess.Popen(
-            native_argv(exe),
+            argv,
             cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -208,4 +239,4 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
         raise InvocationError(
             "작업 제한 시간 초과 · 변경 파일과 남은 프로세스를 확인하세요.", "timeout"
         )
-    return output
+    return bridge_payload(output, token) if token else output
