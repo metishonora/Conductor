@@ -1292,3 +1292,14 @@ nav .name small {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.findings li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.findings code {
+  display: inline;
+}
+.findings .btn {
+  margin-top: 8px;
+}

@@ -2,6 +2,10 @@
 # 이 파일에는 비밀값이나 인증 토큰을 넣지 않습니다.
 [cli]
 approved = false
+# init --zsh로 만든 폴더에서는 아래 세 경로 대신 Zsh 별칭·함수를 사용합니다.
+launcher = 'direct'
+# 자동 탐색이 안 되면 Windows의 zsh.exe 절대 경로를 작은따옴표 안에 적습니다.
+zsh = ''
 codex = ''
 claude = ''
 antigravity = ''

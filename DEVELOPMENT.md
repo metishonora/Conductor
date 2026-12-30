@@ -1,8 +1,8 @@
 # 개발과 재현
 
-[Phase 2.2 구현 근거와 Claude 리뷰 안내](IMPLEMENTATION_RATIONALE.md)
+[Phase 2.3.1 변경 내역 및 이전 구현 근거](IMPLEMENTATION_RATIONALE.md)
 
-제품 실행에는 Python 3.9 이상과 브라우저가 필요합니다. 런타임은 표준 라이브러리와 동봉한 TOML 파서로 구성됩니다. UI 소스 변경 및 브라우저 자동 검증에만 저장소 루트의 Node.js 환경을 사용합니다. 배포 ZIP에는 개발용 Node.js 의존성이나 테스트용 CLI가 필요 없습니다.
+제품 실행에는 Python 3.9 이상과 브라우저가 필요합니다. 런타임은 표준 라이브러리와 동봉한 TOML 파서로 구성됩니다. UI 소스 변경과 브라우저 및 대체 CLI 시험에는 Node.js를 사용합니다. Zsh 시험에는 Zsh 5.9를 사용했습니다.
 
 ## 구성
 
@@ -14,6 +14,7 @@
 | `engine/runner.py` / `staging.py` | 세션 연결, 작업 사본 준비, 변경 확인·적용, 독립 리뷰 |
 | `engine/drafts.py` / `publication.py` | 명시적 비교·적용·폐기, 전후 해시 및 중단 복구 |
 | `engine/agents.py` / `process.py` | CLI 실행과 종료, 출력 계약 검증, 실패 분류 |
+| `engine/launch.py` / `engine/zsh_bridge.zsh` / `engine/doctor.py` | Zsh 시작, 명령별 옵션 선택과 노출 정보를 제한한 진단 |
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
 | `engine/guides.py` / `templates/guides` | 역할별 지침의 기본값, 저장, 실행에 전달할 내용. 고정 규칙은 `templates/AGENTS.md`와 `engine/coordinator.py` |
@@ -32,16 +33,18 @@ python3 -BS tests/loopback.py
 python3 -BS check.py
 node tests/ui.mjs
 node tests/dashboard.mjs
-python3 -BS tools/package.py
-CONDUCTOR_HTML=Conductor.html node tests/dashboard.mjs
-python3 -BS tests/release.py
+python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 ```
 
-선택 시험 `python3 -BS tests/upgrade.py`는 이 폴더와 형제 폴더 `../Phase2.1/`의 전체판 ZIP을 각각 임시로 풀어 합성 기록의 호환성을 확인합니다. 실제 작업 폴더를 변경하지 않습니다.
+`tests/test_zsh.py`는 임시 홈과 Zsh 시작 파일을 만들어 합성 실행기만 호출합니다. Zsh나 Node가 없으면 해당 시험은 건너뜁니다. `tests/ui.mjs`는 임시 127.0.0.1 포트에서 동작하고 `tests/dashboard.mjs`는 네트워크를 차단한 채 미리보기를 엽니다.
 
-Node가 없으면 Python 테스트 중 대체 CLI 시험은 건너뜁니다. 브라우저 시험은 각자 일회성 폴더를 만들고 종료 시 정리합니다. `tests/ui.mjs`는 임시 127.0.0.1 포트를 사용합니다. `tests/dashboard.mjs`는 네트워크 차단 상태에서 읽기 전용 파일을 엽니다.
+## 브랜치
 
+- `main`은 엔진, CLI 연결, 문서를 포함한 기준 브랜치입니다.
+- `conversation-first-ui`는 화면 전용 작업 브랜치입니다. 화면에 필요한 엔진 변경은 여기서 함께 고칩니다.
+- 필요할 때마다 두 브랜치를 서로 병합합니다. 화면 브랜치에서 `main`을 먼저 받아 충돌을 풀고 시험한 뒤 `main`에 합칩니다.
+- `Conductor.html`과 `assets/app.html`은 생성 파일입니다. 충돌하면 손으로 풀지 말고 다시 만듭니다.
 
-## 배포 경계
+## Git 전달
 
-실행용 전체 ZIP, 두 파일로 된 정적 미리보기 ZIP, 독립 코드 리뷰 지침 ZIP을 따로 만듭니다. 매번 새로 만든 예시의 시각과 실행 기록이 포함되어 전체 ZIP의 체크섬이 달라질 수 있습니다. 배포 시 해당 빌드의 체크섬을 사용합니다. `tests/release.py`는 실제 ZIP을 한글 경로에 풀어 시작 파일과 대화형 브라우저, 2파일 미리보기를 다시 확인합니다. 기존 Phase2, Phase2_review와 Phase2.1, 로컬 작업 공간, 실제 설정, 로그, 테스트 출력은 배포 목록에 넣지 않습니다.
+현재 전달 단위는 Git 브랜치입니다. 실제 설정, 작업 폴더, 대화, 세션, 로그, 시험 출력은 커밋하지 않습니다. 기존 `tools/package.py`와 압축 파일을 쓰는 이전 시험은 2.3.1 전달 절차에서 제외합니다.

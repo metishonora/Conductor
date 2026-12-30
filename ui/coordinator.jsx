@@ -4,6 +4,7 @@ import {
   useApp,
   Button,
   names,
+  featureOf,
   allRuns,
   waiting,
   ids,
@@ -32,7 +33,7 @@ const outcome = (r) => {
   );
 };
 function Proposal({ m }) {
-  const { d, open, send, run, busy } = useApp();
+  const { d, go, open, send, run, busy } = useApp();
   const p = m.proposal;
   const asked = d.messages.find((u) => u.id === m.parent)?.text;
   if (p.action === 'plan') {
@@ -44,11 +45,24 @@ function Proposal({ m }) {
     if (m.resolution && !done) return <p className="quiet">버린 제안이에요.</p>;
     return (
       <div className="proposal">
+        {done?.length > 0 && <b>{featureOf(d, done[0])}</b>}
         <ul>
-          {p.plan.tasks.map((t, i) => (
-            <li key={i}>
-              <b>{t.module}</b> {t.goal}
-              {t.question && <span className="quiet"> 확인할 것: {t.question}</span>}
+          {(done ?? p.plan.tasks).map((t, i) => (
+            <li key={t.id ?? i}>
+              {done ? (
+                <button className="link" onClick={() => go(t.id)}>
+                  {t.module}
+                </button>
+              ) : (
+                <b>{t.module}</b>
+              )}{' '}
+              {t.goal}
+              {t.question && (!done || t.state === 'question') && (
+                <span className="quiet"> 확인할 것: {t.question}</span>
+              )}
+              {done && startable.length > 0 && !startable.includes(t) && (
+                <span className="quiet"> · 이번 실행 제외</span>
+              )}
             </li>
           ))}
         </ul>
@@ -230,7 +244,9 @@ function Message({ m, previous }) {
           </button>
         </p>
       ) : (
-        <p className={m.state === 'failed' ? 'bad' : ''}>{m.text}</p>
+        <p className={m.state === 'failed' ? 'bad' : ''}>
+          {m.resolution?.state === 'registered' ? '등록한 작업' : m.text}
+        </p>
       )}
       {m.proposal && <Proposal m={m} />}
     </div>

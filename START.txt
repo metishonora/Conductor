@@ -1,7 +1,7 @@
-﻿Conductor Phase 2.2    Windows 빠른 시작
+﻿Conductor Phase 2.3.1    Windows 빠른 시작
 
-1. 압축을 풀고 start.py를 실행합니다.
-   연결 프로그램이 없으면 압축을 푼 폴더에서 PowerShell을 열고 아래 한 줄을 실행합니다.
+1. Git 저장소 폴더에서 start.py를 실행합니다.
+   연결 프로그램이 없으면 저장소 루트에서 PowerShell을 열고 아래 한 줄을 실행합니다.
    python start.py
 
 2. 브라우저가 열리지 않으면 실행 창의 주소를 엽니다.
@@ -24,5 +24,5 @@
    주소는 실행 창에 표시된 http://127.0.0.1 주소를 그대로 사용합니다.
    Conductor.html은 읽기 전용 미리보기입니다.
 
-사내 CLI 시험은 GUIDE.md와 VALIDATION.md를 확인한 뒤 별도 작업 폴더에서 진행합니다.
+사내 CLI 시험은 ZSH.md를 참고하고 평소 쓰는 Zsh에서 python conductor.py doctor로 시작합니다.
 사양서, 코드, 대화, 화면 캡처, 로그, 경로, 세션 ID와 서버 주소를 외부에 공유하지 마세요.

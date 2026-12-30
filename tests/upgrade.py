@@ -46,7 +46,8 @@ print("PASS: legacy notice, fresh first run, explicit in-feature resume, restart
 
 def unpack(tmp, version):
     name = "Conductor-Phase" + version
-    with zipfile.ZipFile(BASE.parent / ("Phase" + version) / (name + ".zip")) as z:
+    source = BASE if version == "2.3" else BASE.parent / ("Phase" + version)
+    with zipfile.ZipFile(source / (name + ".zip")) as z:
         assert all(p.startswith(name + "/") and ".." not in p.split("/") for p in z.namelist())
         z.extractall(tmp)
     return tmp / name
@@ -56,7 +57,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve() / "개발 사본"
         old = unpack(folder, "2.1")
-        current = unpack(folder, "2.2")
+        current = unpack(folder, "2.3")
         workspace = folder / "합성 작업 폴더"
         subprocess.run(
             [sys.executable, "-BS", "conductor.py", "-w", str(workspace), "demo"],

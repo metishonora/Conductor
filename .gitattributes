@@ -1,0 +1,4 @@
+# Git for Windows must not add CR characters to the shell program.
+engine/zsh_bridge.zsh text eol=lf
+# Windows quick start is intentionally stored with CRLF.
+START.txt whitespace=cr-at-eol

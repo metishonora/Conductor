@@ -1,4 +1,4 @@
-"""Conductor Phase 2.1 · local console and coordinator CLI."""
+"""Conductor Phase 2.3.1 · local console and coordinator CLI."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from engine import dashboard, records, runner
+from engine import dashboard, launch, records, runner
 from engine.common import BASE, ROLES, Problem, decode, encode, read_text, require
 from engine.settings import Settings
 
@@ -43,7 +43,9 @@ def parser():
     commands = cli.add_subparsers(dest="action", required=True)
     create = commands.add_parser("init", help="비어 있는 실사용 작업 공간 준비")
     create.add_argument("project")
+    create.add_argument("--zsh", action="store_true", help="Zsh의 codex·claude·agy 별칭 또는 함수 사용")
     create.add_argument("--sample", action="store_true", help="F01 시험 작업과 합성 코드만 준비")
+    commands.add_parser("doctor", help="Zsh 입출력과 CLI 도움말 점검 (모델 요청 없음)")
     commands.add_parser("demo", help="모의 작업 두 건과 독립 리뷰 실행")
     serve = commands.add_parser("serve", help="내 PC에서 대화와 실행 제어 화면 열기")
     serve.add_argument("--port", type=int, help="기본 8765, 사용 중이면 빈 포트 자동 선택. 0은 빈 포트")
@@ -102,7 +104,12 @@ def sample(root, full):
 def prepare(root, args):
     require(not args.live, "작업 공간 준비는 --live 없이 실행하세요.")
     demo = args.action == "demo"
-    records.init(root, "BodyControl" if demo else args.project, "demo" if demo else "cli")
+    records.init(
+        root,
+        "BodyControl" if demo else args.project,
+        "demo" if demo else "cli",
+        zsh=getattr(args, "zsh", False),
+    )
     if demo or args.sample:
         sample(root, demo)
     if demo:
@@ -143,6 +150,11 @@ def main(argv=None):
         or Path("demo" if action == "demo" or (action == "serve" and not args.live) else "workspace")
     ).resolve()
     overrides = {k: getattr(args, k) for k in ("model", "effort") if getattr(args, k, None) is not None}
+    if action == "doctor":
+        from engine.doctor import diagnose
+
+        require(not args.live, "doctor는 --live 없이 실행하세요.")
+        return diagnose(root if args.workspace else None)
     if action == "serve":
         from engine.server import serve
 
@@ -163,6 +175,7 @@ def main(argv=None):
             require(b["mode"] == "cli", "모의 작업 공간에서는 코디네이터를 열 수 없습니다.")
             config.preflight(b["mode"], args.live, request)
         exe = config.command("claude")
+        launch.preflight(config, exe, "claude", None, interactive=True, schema=False)
         return subprocess.call(
             exe + ["--model", request["model"], "--effort", request["effort"], *GUARD], cwd=root
         )

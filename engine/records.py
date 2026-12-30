@@ -48,7 +48,7 @@ def from_md(path):
     return decode(parts[1][5:])
 
 
-def init(root, project, mode):
+def init(root, project, mode, *, zsh=False):
     tag(project)
     require(mode in ("cli", "demo"), "작업 모드를 확인하세요.")
     require(
@@ -58,7 +58,7 @@ def init(root, project, mode):
     root.mkdir(parents=True, exist_ok=True)
     for name in ("work", "results", ".locks"):
         (root / name).mkdir()
-    atomic(root / "config.toml", template(mode))
+    atomic(root / "config.toml", template(mode, zsh=zsh))
     instructions = read_text(BASE / "templates/CLAUDE.md")
     # Workspaces can also be nested below a separate, writable project folder.
     try:

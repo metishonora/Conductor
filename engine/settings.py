@@ -10,6 +10,7 @@ try:
 except ImportError:
     from .vendor import tomli as tomllib
 
+from . import launch
 from .common import (
     BASE,
     ROLES,
@@ -23,8 +24,11 @@ from .common import (
 )
 
 
-def template(mode):
+def template(mode, *, zsh=False):
     text = read_text(BASE / "templates/config.toml")
+    if zsh:
+        require(mode == "cli", "모의 작업 공간에서는 Zsh를 사용하지 않습니다.")
+        text = text.replace("launcher = 'direct'", "launcher = 'zsh'")
     if mode == "demo":
         text = text.replace('id = ""', 'id = "demo-sol"', 1).replace('id = ""', 'id = "demo-sonnet"', 1)
         text = text.replace("efforts = []", 'efforts = ["low", "medium", "high"]')
@@ -57,6 +61,8 @@ class Settings:
             set(self.cli)
             <= {
                 "approved",
+                "launcher",
+                "zsh",
                 "codex",
                 "claude",
                 "node",
@@ -67,6 +73,9 @@ class Settings:
             },
             "cli 설정 키를 확인하세요.",
         )
+        self.launcher = self.cli.get("launcher", "direct")
+        require(self.launcher in ("direct", "zsh"), "cli.launcher는 direct 또는 zsh를 지정하세요.")
+        require(isinstance(self.cli.get("zsh", ""), str), "cli.zsh에는 실행 파일 경로를 지정하세요.")
         self.timeout = self.cli.get("timeout_seconds", 1200)
         require(
             type(self.timeout) is int and 1 <= self.timeout <= 86400,
@@ -182,6 +191,10 @@ class Settings:
             self.cli.get("approved") is True,
             "사내 연결이 확인되지 않았습니다. CLI를 실행하지 않았습니다.",
         )
+
+        require(driver in launch.NAMES, "지원하지 않는 CLI입니다.")
+        if self.launcher == "zsh":
+            return launch.command(launch.find_zsh(self.cli.get("zsh", "")), driver)
 
         def absolute(key):
             name = self.cli.get(key)

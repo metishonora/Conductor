@@ -7,6 +7,8 @@ import {
   stamp,
   ids,
   jobOf,
+  filesOf,
+  freshReviews,
   covers,
   reviewing,
   featureOf,
@@ -19,6 +21,7 @@ import {
   roles,
   ProfilePicker,
 } from './common.jsx';
+import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
 import { Composer } from './coordinator.jsx';
 
@@ -72,11 +75,46 @@ function Details({ r }) {
     </details>
   );
 }
+/** What a review found in this thread. Skipped findings can be taken back while they still apply. */
+function Findings({ r, t }) {
+  const { d, interactive, skipped, restore } = useApp();
+  const files = filesOf(t);
+  const list = (r.report?.findings || [])
+    .map((f, i) => ({ ...f, key: r.id + '#' + i }))
+    .filter((f) => files.includes(f.file));
+  if (!list.length) return null;
+  const latest = freshReviews(d).includes(r);
+  const passed = latest ? list.filter((f) => skipped.includes(f.key)).length : 0;
+  return (
+    <details className="more">
+      <summary>{passed ? '넘어간 지적 ' + passed + '건' : '지적 보기'}</summary>
+      <ul className="findings">
+        {list.map((f) => (
+          <li key={f.key}>
+            <b>{f.issue}</b>
+            <p>
+              <code>
+                {f.file}:{f.line}
+              </code>{' '}
+              {f.severity}
+            </p>
+            <p>{f.impact}</p>
+            <p>{f.recommendation}</p>
+            {interactive && latest && t.state === 'done' && skipped.includes(f.key) && (
+              <Button onClick={() => restore(f.key)}>내 차례로 복원</Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 /** One round trip: what the thread was told, and what it reported back. */
 function Exchange({ r, t, first }) {
   const { d, open, interactive } = useApp();
   const rep = r.report;
   const bad = ['failed', 'interrupted', 'unreadable'].includes(r.state) || r.verification === 'failed';
+  const found = r.role === 'review' && rep?.findings.filter((f) => filesOf(t).includes(f.file)).length;
   if (r.role === 'review')
     return (
       <div className="report">
@@ -86,10 +124,9 @@ function Exchange({ r, t, first }) {
         <p className={r.error ? 'bad' : ''}>
           {r.state === 'running'
             ? '새 세션에서 코드를 읽고 있어요.'
-            : r.error ||
-              (rep?.findings.length ? '지적 ' + rep.findings.length + '건. ' : '지적 없음. ') +
-                rep?.summary}
+            : r.error || (found ? '이 스레드의 지적 ' + found + '건. ' : '지적 없음. ') + rep?.summary}
         </p>
+        <Findings r={r} t={t} />
         <Details r={r} />
       </div>
     );
@@ -137,7 +174,7 @@ function Exchange({ r, t, first }) {
 }
 export function Thread({ t }) {
   const { d, mine, send, run, busy, online, open, interactive, go } = useApp();
-  const [text, setText] = useState('');
+  const [text, setText, clearText] = useTaskDraft(t, 'instruction', '');
   const [profile, choose] = useState({});
   const state = current(d, t);
   const driver = d.profiles?.models?.find(
@@ -159,7 +196,7 @@ export function Thread({ t }) {
   const stopping = running && d.stopping?.includes(running.id);
   const start = async () => {
     if (await run([t], { instruction: text, profile, fresh: fresh || mustRenew })) {
-      setText('');
+      clearText();
       choose({});
       renew(false);
     }

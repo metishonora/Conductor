@@ -7,10 +7,19 @@ const args = process.argv.slice(2);
 const value = (flag) => args[args.indexOf(flag) + 1];
 const driver = args[0] === 'exec' ? 'codex' : args.includes('--input-format') ? 'antigravity' : 'claude';
 assert.equal(value('--model'), 'fixture-' + driver);
-assert.ok(args.includes('--effort'));
+const legacy = driver === 'codex' && process.env.CONDUCTOR_TEST_CODEX === 'config';
+const overrides = args.flatMap((flag, i) => (flag === '-c' ? [args[i + 1]] : []));
+if (legacy) {
+  assert.ok(!args.includes('--effort'));
+  assert.match(overrides[0], /^model_reasoning_effort="(low|medium|high)"$/);
+  assert.equal(JSON.parse(readFileSync(value('--output-schema'), 'utf8')).type, 'object');
+} else {
+  assert.ok(args.includes('--effort'));
+}
 assert.ok(!args.includes('--last'));
 if (driver === 'claude' && !args.includes('-p')) {
   assert.equal(value('--effort'), 'medium');
+  assert.equal(value('--disallowedTools'), 'Edit(/work/**)');
   process.exit(0);
 }
 const input = readFileSync(0, 'utf8');
@@ -91,8 +100,13 @@ if (packet.request) {
   if (driver === 'codex') {
     assert.equal(value('--sandbox'), 'read-only');
     assert.ok(args.includes('--ephemeral'));
-    assert.ok(args.includes('--no-read-memories'));
-    assert.equal(value('--web-search'), 'disabled');
+    if (legacy) {
+      assert.ok(!args.includes('--no-read-memories') && !args.includes('--web-search'));
+      assert.deepEqual(overrides.slice(1), ['memories.use_memories=false', 'web_search="disabled"']);
+    } else {
+      assert.ok(args.includes('--no-read-memories'));
+      assert.equal(value('--web-search'), 'disabled');
+    }
   } else if (driver === 'antigravity') {
     assert.equal(value('--mode'), 'plan');
   } else {
