@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 from functools import lru_cache
 
-from . import reviews
+from . import progress, reviews
 from .agents import validate
 from .common import (
     BASE,
@@ -15,6 +16,7 @@ from .common import (
     encode,
     now,
     read_text,
+    require,
     snapshots,
     version,
 )
@@ -74,6 +76,7 @@ def public_run(root, row, model):
             "error",
             "role",
             "resumed",
+            "handoff_from",
             "verification",
             "changed",
             "decisions",
@@ -98,6 +101,17 @@ def public_run(root, row, model):
             "recovered",
         )
     }
+    if row.get("brief"):
+        result["brief"] = {k: row["brief"][k] for k in ("goal", "accept", "source", "files", "context")}
+    result["events"] = progress.read(root, row)
+    result["duration_ms"] = None
+    if row["ended"]:
+        try:
+            delta = datetime.fromisoformat(row["ended"]) - datetime.fromisoformat(row["started"])
+            if delta.total_seconds() >= 0:
+                result["duration_ms"] = round(delta.total_seconds() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            pass  # Older histories may lack comparable timestamps.
     if row.get("stage_retained"):
         result["stage_id"] = row.get("stage_id")
     if row.get("publication"):
@@ -113,6 +127,15 @@ def public_run(root, row, model):
             result["verification"] = "unverified"
             model["errors"].append(row["id"] + " 결과 읽을 수 없음")
     return result
+
+
+def blocker(report):
+    """Prefer the actual reason over a generic state label, without inventing one."""
+    for field in ("summary", "remaining"):
+        text = report.get(field, "").strip()
+        if text.rstrip(".") not in ("", "-", "없음", "보류", "보류됨", "차단", "차단됨", "blocked"):
+            return text
+    return "원인 미확인"
 
 
 def build_model(root, b, ds):
@@ -135,6 +158,8 @@ def build_model(root, b, ds):
             data["errors"].append(task["id"] + " · " + str(e))
         if item["history"]:
             last = item["history"][0]
+            if item["state"] == "blocked" and last.get("report"):
+                item["blocker"] = blocker(last["report"])
             if last["state"] == "unreadable":
                 item["state"] = "unreadable"
             item["decisionChanged"] = last["decisions"] != item["decisions"]
@@ -156,6 +181,22 @@ def build_model(root, b, ds):
             seen.add(key)
         data["reviews"].append(item)
     return data
+
+
+def details(data, rid):
+    """Single-run projection of the same local data used by the console."""
+    for task in data["tasks"]:
+        for run in task["history"]:
+            if run["id"] == rid:
+                applied = [
+                    {k: d[k] for k in ("id", "answer", "source", "replaces")}
+                    for d in data["decisions"]
+                    if d["id"] in run["decisions"] and task["id"] in d["tasks"]
+                ]
+                return {**run, "applied_decisions": applied}
+    review = next((r for r in data["reviews"] if r["id"] == rid), None)
+    require(review, "실행 번호를 찾을 수 없습니다. status에서 번호를 확인하세요.")
+    return review
 
 
 def render(root, b, ds):

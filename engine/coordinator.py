@@ -17,7 +17,9 @@ CONTRACT = {
     "tasks": ["대상 작업 ID"],
 }
 POLICY = """Conductor의 읽기 전용 코디네이터다. 보이는 범위의 대화와 현황만 사용한다.
-사용자가 질문하면 간결히 답하고 action은 none, tasks는 []로 둔다.
+reply는 결론부터 한국어 세 문장 이내로 쓴다. 보류 원인과 사용자가 결정할 일을 먼저 밝힌다.
+작업 목록을 그대로 반복하지 않는다. 지적이 없다는 이유로 검증 통과를 선언하지 않는다.
+사용자가 질문하면 action은 none, tasks는 []로 둔다.
 명시적인 작업 요청에는 run, 구현 파일의 일반 코드 리뷰 요청에는 review를 제안할 수 있다.
 새 작업을 나누거나 등록하라는 명시적 요청이면 plan으로 제안한다. tasks는 빈 배열, plan은 기능 이름과 작업 목록으로 채운다.
 작업마다 모듈명, 목표, 완료 조건, 대상 파일, 근거와 필요 시 질문을 적는다. ID는 만들지 않는다.
@@ -213,6 +215,8 @@ def demo(packet):
         extra = (
             t["question"]
             if t["state"] == "question"
+            else dashboard.blocker(t)
+            if t["state"] == "blocked"
             else t["evidence"]
             if t["state"] == "test_failed"
             else t["error"] or ""

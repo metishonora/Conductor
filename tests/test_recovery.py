@@ -144,14 +144,14 @@ class Recovery(Workspace):
         original = self.file.read_bytes()
         for hangs in (True, False):
 
-            def launch(exe, cwd, stdin, timeout, marker, log, hangs=hangs):
+            def launch(exe, cwd, stdin, timeout, marker, log, hangs=hangs, **kwargs):
                 script = (
                     "import time;from pathlib import Path;"
                     "Path('SignalRx.c').write_bytes(b'/* before failure */');"
                     + ("time.sleep(30)" if hangs else "print('not-json')")
                 )
                 return process.invoke(
-                    [sys.executable, "-BS", "-c", script], cwd, stdin, 1.2, marker, log
+                    [sys.executable, "-BS", "-c", script], cwd, stdin, 1.2, marker, log, **kwargs
                 )
 
             with patch.object(agents, "invoke", side_effect=launch):

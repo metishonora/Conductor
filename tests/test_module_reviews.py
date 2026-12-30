@@ -171,3 +171,31 @@ class ModuleReviews(Workspace):
         self.desk.work()
         self.assertEqual([r["review_scope"] for r in self.reviews()], ["legacy"])
         self.assertFalse(self.desk.work())
+
+    def test_legacy_selected_file_does_not_attach_unrelated_tasks(self):
+        self.submit("review", ["T01", "T02"], files=["SignalRx/SignalRx.c"])
+        with records.transaction(self.root) as (b, _):
+            (job,) = tickets.waiting(b)
+            job.pop("review_scope")
+            job["review_tasks"] = ["T01", "T02"]  # Stored this way by 2.3.1
+            records.save(self.root, b)
+        self.desk.work()
+        (row,) = self.reviews()
+        self.assertEqual(row["review_tasks"], ["T01"])
+        self.assertEqual(row["review_scope"], "module")
+        self.assertFalse(row["automatic"])
+
+    def test_mismatched_review_scope_and_targets_are_rejected_on_load(self):
+        self.submit("review", ["T01"])
+        self.desk.work()
+        board = self.load()
+        for change in (
+            {"review_tasks": ["T02"]},
+            {"review_tasks": ["T01", "T01"]},
+            {"modules": ["LightCtrl"]},
+            {"review_scope": "integration"},
+        ):
+            with self.subTest(change=change):
+                records.save(self.root, dict(board, runs=[dict(board["runs"][0], **change)]))
+                with self.assertRaises(Problem):
+                    self.load()

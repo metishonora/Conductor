@@ -115,12 +115,13 @@ class Desk:
                     "작업 공간에 맞는 실행 모드를 확인하세요. 사내 CLI에는 --live가 필요합니다.",
                 )
                 d = tickets.book(b)
-                for (feature, module) in reviews.groups(b["tasks"]):
+                for feature, module in reviews.groups(b["tasks"]):
                     job = self.followup(b, ds, feature, module)
                     if job:
                         job["recovered"] = True
                         coordinator.append(
-                            d, "system",
+                            d,
+                            "system",
                             f"{module} 자동 리뷰를 복구했어요. 확인 후 대기열을 재개하세요.",
                             job["review_tasks"],
                         )
@@ -366,7 +367,9 @@ class Desk:
             require(all(t["role"] == "implementation" for t in tasks), "구현 작업을 선택하세요.")
             review = review_job(root, b, ds, tasks, self.live, options=options, files=body.get("files"))
             kind = "통합" if review["review_scope"] == "integration" else "모듈"
-            coordinator.append(d, "system", f"선택한 코드의 {kind} 리뷰를 요청했어요.", review["review_tasks"])
+            coordinator.append(
+                d, "system", f"선택한 코드의 {kind} 리뷰를 요청했어요.", review["review_tasks"]
+            )
             return "리뷰를 대기열에 추가했어요."
         require(action == "run", "허용되지 않은 요청입니다.")
         require(type(body.get("fresh", False)) is bool, "세션 옵션을 확인하세요.")
@@ -520,6 +523,8 @@ class Desk:
                         text += " · " + result["error"]
                     elif "findings" in result:
                         text += " · 리뷰 지적 " + str(sum(result["findings"].values())) + "건"
+                    elif result["state"] == "blocked":
+                        text = result["module"] + " · " + dashboard.blocker(result)
                     elif result["verification"] == "failed":
                         text += " · 검증 실패"
                     elif result["verification"] == "unverified":

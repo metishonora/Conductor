@@ -1,8 +1,9 @@
-"""Conductor Phase 2.3.1 · local console and coordinator CLI."""
+"""Conductor Phase 2.4 · local console and coordinator CLI."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -77,7 +78,8 @@ def parser():
     for c in (workers, manual, options, coordinator):
         c.add_argument("--model", help="config.toml의 모델 별칭")
         c.add_argument("--effort", help="이 실행에만 적용할 강도")
-    commands.add_parser("status", help="기록을 읽고 현황판 갱신")
+    status = commands.add_parser("status", help="기록을 읽고 현황판 갱신")
+    status.add_argument("--run", help="실행 또는 리뷰 번호 하나의 요청·진행·결과 조회")
     commands.add_parser("render", help="기록을 읽고 현황판 갱신")
     return cli
 
@@ -119,8 +121,14 @@ def prepare(root, args):
         require(len(jobs) == 5 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")
 
 
-def show(root):
+def show(root, run_id=None):
     with records.transaction(root) as (b, ds):
+        if run_id:
+            row = dashboard.details(dashboard.build_model(root, b, ds), run_id)
+            print(
+                json.dumps({k: v for k, v in row.items() if v is not None}, ensure_ascii=False, indent=2)
+            )
+            return 1 if row["state"] == "unreadable" else 0
         data = dashboard.render(root, b, ds)
     print(
         encode(
@@ -132,8 +140,10 @@ def show(root):
                     for r in runner.active(b)
                 },
                 "tasks": {t["id"]: t["state"] for t in data["tasks"]},
+                "latest": {t["id"]: t["history"][0]["id"] for t in data["tasks"] if t["history"]},
                 "reviews": [
-                    {"id": r["id"], "state": r["state"], "stale": r["stale"]} for r in data["reviews"]
+                    {k: r[k] for k in ("id", "module", "review_scope", "state", "stale", "current")}
+                    for r in data["reviews"]
                 ],
                 "errors": data["errors"],
             }
@@ -212,7 +222,7 @@ def main(argv=None):
         print(encode(rows))
         code = show(root)
         return 1 if any(r["state"] != "done" or r["verification"] == "failed" for r in rows) else code
-    return show(root)
+    return show(root, getattr(args, "run", None))
 
 
 if __name__ == "__main__":

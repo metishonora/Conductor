@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .common import digest, now, require, snapshots, tag, version
-from .records import current_decisions, latest, paths
+from .records import current_decisions, latest, paths, validate_review
 
 
 def book(b):
@@ -27,7 +27,7 @@ def validate(b):
             "대기열 번호를 확인하세요.",
         )
     runs = {r["id"]: r for r in b["runs"]}
-    tasks = {t["id"] for t in b["tasks"]}
+    tasks = {t["id"]: t for t in b["tasks"]}
     for j in d["jobs"]:
         require(
             j["state"] in ("queued", "linked", "cancelled", "failed", "skipped")
@@ -39,7 +39,7 @@ def validate(b):
         if j["kind"] == "task":
             require(j["task"] in tasks, "대기 중인 작업을 확인하세요.")
         else:
-            require(isinstance(j["files"], list) and j["files"], "대기 중인 리뷰를 확인하세요.")
+            validate_review(j, tasks)
         if j["state"] == "linked":
             require(
                 j["run"] in runs and runs[j["run"]].get("ticket") == j["id"],
@@ -50,7 +50,7 @@ def validate(b):
             message["role"] in ("user", "coordinator", "system")
             and message["state"] in ("queued", "running", "done", "failed", "interrupted", "cancelled")
             and isinstance(message["text"], str)
-            and set(message["tasks"]) <= tasks,
+            and set(message["tasks"]) <= tasks.keys(),
             "대화 형식을 확인하세요.",
         )
 
@@ -90,13 +90,12 @@ def attach(b, tid, row, expected):
         and job["feature"] == row["feature"]
         and job["modules"] == row["modules"]
         and job.get("automatic") == row.get("automatic")
-        and job.get("review_scope", row.get("review_scope")) == row.get("review_scope"),
+        and job.get("review_scope", row.get("review_scope")) == row.get("review_scope")
+        and (not job.get("review_scope") or job.get("review_tasks") == row.get("review_tasks")),
         "대상 작업이 바뀌었습니다.",
     )
     row["ticket"] = tid
     row["queued_at"] = job["time"]
-    if job.get("review_tasks"):
-        row["review_tasks"] = job["review_tasks"]
     job.update(state="linked", run=row["id"])
 
 

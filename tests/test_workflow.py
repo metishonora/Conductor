@@ -80,17 +80,21 @@ class Workspace(unittest.TestCase):
         # Rendezvous at the process boundary. Fail if the scheduler serializes work,
         # independently of the order in which the OS grants file locks.
         barrier = threading.Barrier(2, timeout=5)
+        review_started = threading.Event()
         real = agents.call
 
         def sync(*args):
-            if args[3]["role"] != "review":
+            row = args[3]
+            if row["role"] != "review":
                 barrier.wait()
+                if row["module"] == "SignalRx":
+                    self.assertTrue(review_started.wait(6))
+            elif row["module"] == "LightCtrl":
+                review_started.set()
             return real(*args)
 
         with patch("engine.agents.call", side_effect=sync):
-            out = runner.run(
-                self.root, "F01", simulations={"T01": {"delay": 0.6}, "T02": {"delay": 0.02}}
-            )
+            out = runner.run(self.root, "F01")
         self.assertEqual([r["module"] for r in out[:2]], ["LightCtrl", "SignalRx"])
         by_module = {r["module"]: r for r in self.runs() if r["role"] == "implementation"}
         a, b = by_module["SignalRx"], by_module["LightCtrl"]

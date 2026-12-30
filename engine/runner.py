@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 
-from . import agents, publication, reviews, staging, tickets
+from . import agents, progress, publication, reviews, staging, tickets
 from .common import (
     LEVELS,
     Problem,
@@ -139,6 +139,9 @@ def reserve(root, b, stack, request, **fields):
         "resumed": False,
         **fields,
     }
+    if request["driver"] == "codex":
+        require(not progress.file_for(root, row).exists(), "진행 기록 번호가 이미 있습니다.")
+        row["progress_format"] = "codex-v1"
     if row["role"] == "implementation":
         row["review_policy"] = "module"
     b["runs"].append(row)
@@ -456,6 +459,8 @@ def run_one(
                 role=t["role"],
                 session_key=key,
                 resumed=bool(prev),
+                handoff_from=prior["id"] if prior else None,
+                brief={k: t[k] for k in ("goal", "accept", "source", "files", "context")},
                 instruction=instruction,
                 scope=outside_scope(root, t),
                 changed=[],
@@ -529,8 +534,18 @@ def review(
             targets = [t["id"] for t in tasks if set(paths(t)).intersection(selected)]
             if job:
                 if automatic:
-                    require((job.get("review_tasks") or targets) == targets, "자동 리뷰 대상이 바뀌었습니다.")
-                targets = job.get("review_tasks") or targets
+                    require(
+                        (job.get("review_tasks") or targets) == targets, "자동 리뷰 대상이 바뀌었습니다."
+                    )
+                if legacy and job.get("review_tasks"):
+                    # Old manual file selections could include unrelated tasks.
+                    targets = [
+                        t["id"]
+                        for t in b["tasks"]
+                        if t["id"] in job["review_tasks"] and set(paths(t)).intersection(selected)
+                    ]
+                else:
+                    targets = job.get("review_tasks") or targets
             settings = Settings(root)
             request = settings.resolve("review", modules[0] if len(modules) == 1 else None, overrides)
             settings.preflight(b["mode"], live, request)
@@ -683,10 +698,17 @@ def run(
         followups = []
 
         def enqueue(module):
-            followups.append(pool.submit(
-                review, root, feature, module=module, live=live, automatic=True,
-                simulation=(simulations or {}).get("review"),
-            ))
+            followups.append(
+                pool.submit(
+                    review,
+                    root,
+                    feature,
+                    module=module,
+                    live=live,
+                    automatic=True,
+                    simulation=(simulations or {}).get("review"),
+                )
+            )
 
         for module in review_modules:
             if module not in groups:
