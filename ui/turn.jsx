@@ -1,0 +1,261 @@
+import React, { useState } from 'react';
+import {
+  useApp,
+  Button,
+  canRun,
+  stamp,
+  ids,
+  filesOf,
+  repeated,
+  featureOf,
+  faults,
+  reviewing,
+} from './common.jsx';
+
+/** Chips that show who else hears the same answer. */
+export function Reach({ chosen, onChange, held = [] }) {
+  const { d } = useApp();
+  return (
+    <fieldset className="reach">
+      <legend>이 답을 전달할 작업</legend>
+      {d.tasks.map((t) => (
+        <label key={t.id}>
+          <input
+            type="checkbox"
+            checked={chosen.includes(t.id)}
+            disabled={held.includes(t.id)}
+            onChange={() =>
+              onChange(chosen.includes(t.id) ? chosen.filter((k) => k !== t.id) : [...chosen, t.id])
+            }
+          />
+          <span>
+            {t.module}
+            {repeated(d, t) && ' (' + featureOf(d, t) + ')'}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+function Question({ t }) {
+  const { d, send, run, busy } = useApp();
+  const [answer, setAnswer] = useState('');
+  const [source, setSource] = useState('');
+  const [chosen, choose] = useState([t.id]);
+  const ready = answer.trim() && source.trim() && !busy;
+  const save = async (start) => {
+    const targets = d.tasks.filter((x) => chosen.includes(x.id));
+    const next = await send({ action: 'decide', tasks: chosen, stamps: stamp(targets), answer, source });
+    if (next && start) await run(next.tasks.filter((x) => chosen.includes(x.id) && canRun(next, x)));
+  };
+  return (
+    <>
+      <h2>{t.question}</h2>
+      <p className="basis">{t.source}</p>
+      <textarea
+        rows={answer.trim() ? 2 : 1}
+        aria-label="답변"
+        placeholder="담당자에게 확인한 답"
+        maxLength={3000}
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+      />
+      {answer.trim() && (
+        <>
+          <input
+            type="text"
+            aria-label="근거"
+            placeholder="근거 (예: 담당자 메일, 사양서 p.41)"
+            maxLength={3000}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          />
+          <Reach chosen={chosen} onChange={choose} held={[t.id]} />
+          <div className="acts">
+            <Button kind="primary" disabled={!ready} onClick={() => save(true)}>
+              {chosen.length > 1 ? '답하고 ' + chosen.length + '개 실행' : '답하고 실행'}
+            </Button>
+            <Button disabled={!ready} onClick={() => save(false)}>
+              답만 저장
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+function Retry({ title, basis, t, label = '다시 실행', children }) {
+  const { d, run, busy, page } = useApp();
+  const inline = !page; // A task page already has its own instruction box below.
+  const [text, setText] = useState('');
+  return (
+    <>
+      <h2>{title}</h2>
+      {basis && <p className="basis">{basis}</p>}
+      {inline && (
+        <textarea
+          rows={1}
+          aria-label="추가 지시"
+          placeholder="덧붙일 지시 (선택)"
+          maxLength={3000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      )}
+      {(inline || children) && (
+        <div className="acts">
+          {children}
+          {inline && (
+            <Button
+              kind={children ? '' : 'primary'}
+              disabled={busy || !canRun(d, t)}
+              onClick={() => run([t], { instruction: text })}
+            >
+              {label}
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+function Finding({ t, r, f, index, turnKey }) {
+  const { d, run, skip, busy } = useApp();
+  return (
+    <>
+      <h2>{f.issue}</h2>
+      <p className="basis">
+        <code>
+          {f.file}:{f.line}
+        </code>{' '}
+        {f.impact}
+      </p>
+      <p>{f.recommendation}</p>
+      <div className="acts">
+        <Button
+          kind="primary"
+          disabled={busy || !canRun(d, t)}
+          onClick={() => run([t], { fix: { id: r.id, index } })}
+        >
+          고치게 하기
+        </Button>
+        <Button onClick={() => skip(turnKey)}>넘어가기</Button>
+      </div>
+    </>
+  );
+}
+function Body({ turn }) {
+  const { d, open, send, busy } = useApp();
+  const { kind, t, r } = turn;
+  const last = t.history[0];
+  if (kind === 'question') return <Question t={t} />;
+  if (kind === 'finding') return <Finding {...turn} turnKey={turn.key} />;
+  if (kind === 'draft')
+    return (
+      <>
+        <h2>고친 코드를 아직 적용하지 않았어요.</h2>
+        <p className="basis">{last.error}</p>
+        <div className="acts">
+          <Button kind="primary" onClick={() => open('draft', { run: last.id, id: t.id })}>
+            바뀐 부분 보기
+          </Button>
+        </div>
+      </>
+    );
+  if (kind === 'missing')
+    return (
+      <>
+        <h2>파일을 넣으면 실행할 수 있어요.</h2>
+        {(t.missing || []).map((p) => (
+          <code className="path" key={p}>
+            work/{p}
+          </code>
+        ))}
+      </>
+    );
+  if (kind === 'review')
+    return (
+      <>
+        <h2>코드 리뷰를 끝내지 못했어요.</h2>
+        <p className="basis">{r.error}</p>
+        <div className="acts">
+          <Button
+            kind="primary"
+            disabled={busy}
+            onClick={() => {
+              const targets = d.tasks.filter(
+                (x) => x.role === 'implementation' && r.files.some((f) => filesOf(x).includes(f)),
+              );
+              send({ action: 'review', tasks: ids(targets), stamps: stamp(targets), files: r.files });
+            }}
+          >
+            다시 리뷰
+          </Button>
+        </div>
+      </>
+    );
+  if (kind === 'unreadable')
+    return (
+      <>
+        <h2>결과 기록을 읽을 수 없어요.</h2>
+        <p className="basis">작업 폴더의 results/{last?.id}.md를 확인하세요.</p>
+      </>
+    );
+  if (kind === 'changed' && !t.decisionChanged && t.role === 'implementation')
+    return (
+      <Retry
+        t={t}
+        title="파일을 직접 고쳤나요?"
+        basis={
+          reviewing(d, t)
+            ? '이전 내용을 리뷰하고 있어요. 끝나면 확정할 수 있어요.'
+            : (t.edited || []).join(', ') + ' 내용이 마지막 결과와 달라요.'
+        }
+      >
+        <Button
+          kind="primary"
+          disabled={busy || reviewing(d, t)}
+          onClick={() => send({ action: 'ack', tasks: [t.id], stamps: stamp([t]) })}
+        >
+          이대로 확정
+        </Button>
+      </Retry>
+    );
+  if (kind === 'changed')
+    return <Retry t={t} title="결정이 바뀌었어요." basis="바뀐 내용으로 다시 실행해야 결과가 맞아요." />;
+  if (kind === 'test_failed')
+    return <Retry t={t} title="검증이 실패했어요." basis={last?.report?.evidence} />;
+  if (kind === 'blocked')
+    return (
+      <Retry
+        t={t}
+        title="진행하지 못하고 멈췄어요."
+        basis={last?.report?.remaining}
+        label="지시하고 실행"
+      />
+    );
+  if (kind === 'interrupted')
+    return <Retry t={t} title="실행이 중간에 끊겼어요." basis={last?.error} label="이어서 실행" />;
+  return <Retry t={t} title="실행하지 못했어요." basis={last?.error} />;
+}
+export function Turn({ turn, showName = false, more }) {
+  const { go } = useApp();
+  return (
+    <section
+      className={'turn' + (faults.includes(turn.kind) ? ' fault' : '')}
+      aria-label={turn.t.module + ' ' + turn.label}
+    >
+      <header>
+        <span className="lamp" aria-hidden="true" />
+        {showName && (
+          <button className="link" onClick={() => go(turn.t.id)}>
+            {turn.t.module}
+          </button>
+        )}
+        <span>{turn.label}</span>
+        {more}
+      </header>
+      <Body turn={turn} />
+    </section>
+  );
+}

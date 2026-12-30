@@ -16,6 +16,7 @@
 | `engine/agents.py` / `process.py` | CLI 실행과 종료, 출력 계약 검증, 실패 분류 |
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
+| `ui/coordinator.jsx` / `thread.jsx` / `turn.jsx` | 코디네이터 대화, 작업 한 건, 사용자가 답할 한 건. `common.jsx`의 `turns()`가 답할 일의 종류와 순서를 정함 |
 | `tools/package.py` | 새 시험용 작업 폴더에서 미리보기 생성, 허용 목록으로 배포, 압축 해제 검사 |
 
 ## 실행
@@ -27,9 +28,7 @@ node ui/build.mjs
 python3 -BS -m unittest discover -s tests -v
 python3 -BS tests/loopback.py
 python3 -BS check.py
-node tests/console.mjs
-node tests/preview.mjs
-node tests/planning.mjs
+node tests/ui.mjs
 node tests/dashboard.mjs
 python3 -BS tools/package.py
 CONDUCTOR_HTML=Conductor.html node tests/dashboard.mjs
@@ -38,7 +37,7 @@ python3 -BS tests/release.py
 
 선택 시험 `python3 -BS tests/upgrade.py`는 이 폴더와 형제 폴더 `../Phase2.1/`의 전체판 ZIP을 각각 임시로 풀어 합성 기록의 호환성을 확인합니다. 실제 작업 폴더를 변경하지 않습니다.
 
-Node가 없으면 Python 테스트 중 대체 CLI 시험은 건너뜁니다. 브라우저 시험은 각자 일회성 폴더를 만들고 종료 시 정리합니다. 세 제어 화면 시험은 임시 127.0.0.1 포트를 사용합니다. `tests/dashboard.mjs`는 네트워크 차단 상태에서 읽기 전용 파일을 엽니다.
+Node가 없으면 Python 테스트 중 대체 CLI 시험은 건너뜁니다. 브라우저 시험은 각자 일회성 폴더를 만들고 종료 시 정리합니다. `tests/ui.mjs`는 임시 127.0.0.1 포트를 사용합니다. `tests/dashboard.mjs`는 네트워크 차단 상태에서 읽기 전용 파일을 엽니다.
 
 
 ## 배포 경계

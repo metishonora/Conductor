@@ -35,6 +35,6 @@
 ## 재현 자료와 남은 확인
 
 - [개발 환경과 명령](DEVELOPMENT.md) · [인수 및 현장 확인표](VALIDATION.md) · [Windows 시작 안내](START.txt)
-- [복구와 호환성 시험](tests/test_recovery.py) · [작업 등록 시험](tests/test_planning.py) · [브라우저에서 편집·확정·적용](tests/planning.mjs)
+- [복구와 호환성 시험](tests/test_recovery.py) · [작업 등록 시험](tests/test_planning.py) · [브라우저에서 편집·확정·적용](tests/ui.mjs)
 
 macOS의 합성 시험이다. Windows의 실제 파일 잠금과 백신 간섭, 재시작 뒤 잔여 프로세스, 사내 CLI의 이벤트 형식과 옵션, 경유 서버, 실제 모델의 제안 품질은 현장 검증이 남아 있다. 기존 업무 자료를 대상으로 한 이전이나 외부 전송은 수행하지 않았다.

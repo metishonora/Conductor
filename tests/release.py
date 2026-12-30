@@ -98,8 +98,8 @@ def verify(tmp):
     def browser(test):
         subprocess.run(["node", "tests/" + test + ".mjs"], cwd=BASE, env=env, timeout=165, check=True)
 
-    with ThreadPoolExecutor(max_workers=3) as workers:
-        list(workers.map(browser, ("console", "preview", "dashboard", "planning")))
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        list(workers.map(browser, ("ui", "dashboard")))
     print("PASS: packaged runtime and offline preview", flush=True)
 
 

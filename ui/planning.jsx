@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Check, Plus, Trash2, ArrowLeft, FileCode2, GitCompareArrows, ChevronRight } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Button, Modal, ConfirmButtons, Select, roles, useApp } from './common.jsx';
 
 function useLocal(kind, m) {
@@ -58,7 +58,7 @@ const normalize = (t) => ({
 });
 
 export function Plan({ m }) {
-  const { d, close, send, nav, busy } = useApp();
+  const { d, close, send, go, busy } = useApp();
   const [catalog, error] = useLocal('catalog', m);
   const initial = m.message?.proposal.plan;
   const [title, name] = useState(initial?.title || '');
@@ -138,23 +138,22 @@ export function Plan({ m }) {
       )
     ) {
       close();
-      nav('overview');
+      go('');
     }
   };
   return (
     <Modal
       wide
-      title={initial ? '작업 제안 검토' : '새 작업'}
-      sub="새 기능으로 등록 · 실행은 별도 요청"
+      title={initial ? '제안 고치기' : '새 작업'}
+      sub="추가한 뒤 실행은 따로 해요."
       warning={warning}
       foot={
         <>
           <span className="planCount">{needs ? needs + '개 입력 필요' : tasks.length + '개 작업'}</span>
           <span className="spacer" />
           <ConfirmButtons
-            icon={Check}
             disabled={!catalog || busy}
-            title={tasks.length + '개 작업 등록'}
+            title={tasks.length + '개 작업 추가'}
             submit={submit}
           />
         </>
@@ -312,7 +311,6 @@ export function Plan({ m }) {
           </label>
           <details open={expanded} onToggle={(e) => expand(e.currentTarget.open)}>
             <summary>
-              <ChevronRight size={15} />
               담당자 질문 · 참고 파일 <small>선택</small>
             </summary>
             <label className="field">
@@ -338,7 +336,7 @@ export function Plan({ m }) {
             </label>
           </details>
           {tasks.length > 1 && (
-            <Button kind="dangerText" icon={Trash2} onClick={remove}>
+            <Button kind="text" onClick={remove}>
               이 작업 제외
             </Button>
           )}
@@ -357,7 +355,6 @@ export function DiscardPlan({ m }) {
         <ConfirmButtons
           title="제안 버리기"
           kind="danger"
-          icon={Trash2}
           submit={async () => {
             if (
               await send(
@@ -378,7 +375,7 @@ export function DiscardPlan({ m }) {
 }
 
 export function Draft({ m }) {
-  const { open, send, close, busy } = useApp();
+  const { send, close, busy } = useApp();
   const [view, error] = useLocal('draft', m);
   const [which, confirm] = useState('');
   const discard = which === 'discardDraft';
@@ -390,34 +387,28 @@ export function Draft({ m }) {
     <Modal
       wide
       title={which ? (discard ? '변경본을 버릴까요?' : '변경본을 적용할까요?') : '변경본 비교'}
-      sub={m.id + ' · ' + m.run + ' / 현재 파일과 보관본'}
+      sub="왼쪽 기호 −는 지금 파일, +는 고친 코드예요."
       foot={
         which ? (
           <>
             <Button onClick={() => confirm('')} disabled={busy}>
               비교로 돌아가기
             </Button>
-            <Button
-              icon={discard ? Trash2 : Check}
-              disabled={busy}
-              kind={discard ? 'danger' : 'primary'}
-              onClick={act}
-            >
+            <Button disabled={busy} kind={discard ? 'danger' : 'primary'} onClick={act}>
               {discard ? '버리기 확인' : '적용 확인'}
             </Button>
           </>
         ) : (
           <>
-            <Button kind="quiet" icon={ArrowLeft} onClick={() => open('task', { id: m.id })}>
-              작업 상세
+            <Button kind="text" onClick={close}>
+              닫기
             </Button>
             <span className="spacer" />
-            <Button onClick={() => confirm('discardDraft')} kind="dangerText" disabled={!view}>
+            <Button onClick={() => confirm('discardDraft')} kind="text" disabled={!view}>
               버리기
             </Button>
             <Button
               kind="primary"
-              icon={Check}
               onClick={() => confirm('applyDraft')}
               disabled={!view || !!view.reason}
             >
@@ -449,17 +440,10 @@ export function Draft({ m }) {
           </>
         ) : (
           <>
-            <div className="diffLegend">
-              <GitCompareArrows size={16} />
-              <b>{view.files.length}개 파일</b>
-              <span>− 현재 파일</span>
-              <span>+ 보관본</span>
-            </div>
             {view.reason && <p className="notice amber">{view.reason}</p>}
             {view.files.map((f) => (
               <section className="diffFile" key={f.file}>
                 <h3>
-                  <FileCode2 size={16} />
                   {f.file}
                   {f.created ? ' · 새 파일' : ''}
                 </h3>

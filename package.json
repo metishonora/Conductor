@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node ui/build.mjs",
     "test": "python3 -BS -m unittest discover -s tests",
-    "test:ui": "node tests/console.mjs && node tests/preview.mjs && node tests/planning.mjs && node tests/dashboard.mjs"
+    "test:ui": "node tests/ui.mjs && node tests/dashboard.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

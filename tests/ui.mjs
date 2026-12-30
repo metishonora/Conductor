@@ -1,0 +1,209 @@
+/* The interactive screen, driven the way a person uses it, against the demo workspace. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { scene, home, axe, start } from './browser.mjs';
+
+// A finished run that also left an undeclared file, so its edit is kept as a draft instead of applied.
+const makeDraft = String.raw`
+import sys
+from pathlib import Path
+from unittest.mock import patch
+from engine import runner,agents
+def foreign(root,settings,mode,run,packet,previous,simulation):
+    stage=run["_cwd"]
+    (stage/"SignalRx.c").write_bytes(b"/* PRIVATE DRAFT */\r\nint rx_ok = 1;\r\n")
+    (stage/"SignalRx.o").write_bytes(b"synthetic")
+    return previous or "fixture-id",dict(state="done",summary="work",verification="unverified",evidence="local",remaining="na",attempts="no"),{"model":None,"effort":None}
+with patch.object(agents,"call",side_effect=foreign):
+    row=runner.run_one(Path(sys.argv[1]).resolve(),"T01",redo=True,simulation={"fix":"fixture"})
+assert row["state"]=="failed",row
+`;
+const sizes = [
+  [320, 710],
+  [390, 844],
+  [768, 1024],
+  [1024, 768],
+  [1280, 720],
+  [1920, 1080],
+];
+let audits = 0;
+
+function tools(p, shot) {
+  const dialog = p.locator('dialog[open]');
+  const button = (name, zone = p) => zone.getByRole('button', { name, exact: true });
+  const click = (name, zone) => button(name, zone).click();
+  const side = p.locator('.side');
+  const group = (title) =>
+    side.locator('nav section').filter({ has: p.getByRole('heading', { name: title, exact: true }) });
+  const task = (name) => side.locator('nav button').filter({ hasText: name });
+  const say = async (text) => {
+    const box = p.getByRole('textbox', { name: '코디네이터에게 보낼 메시지' });
+    await box.fill(text);
+    await box.press('Enter');
+  };
+  const check = async (label) => {
+    audits += 1;
+    if (!(await p.evaluate(() => !!window.axe))) await p.evaluate(axe);
+    const result = await p.evaluate(async () => {
+      await document.fonts.ready;
+      const report = await window.axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] });
+      return {
+        violations: report.violations.map((v) => [v.id, v.nodes[0]?.html.slice(0, 160)]),
+        overflow: [
+          ...document.querySelectorAll(
+            'body,main,dialog[open],.modalBody,.scroll,.dock,.composer,.side',
+          ),
+        ]
+          .filter((n) => n.clientWidth && n.scrollWidth > n.clientWidth + 1)
+          .map((n) => n.className || n.tagName),
+      };
+    });
+    assert.deepEqual(result, { violations: [], overflow: [] }, label + ' ' + JSON.stringify(result));
+    await shot(label);
+  };
+  return { dialog, button, click, side, group, task, say, check };
+}
+
+await scene(async ({ p, shot, root, server }) => {
+  const { dialog, button, click, side, group, task, say, check } = tools(p, shot);
+  for (const [width, height] of sizes) {
+    await p.setViewportSize({ width, height });
+    await check('home-' + width);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click('작업 목록');
+  await check('menu-390');
+  await task('DoorLock').click();
+  await check('task-390');
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await side.locator('.home').click();
+
+  // Enter while composing Hangul must not send.
+  const box = p.getByRole('textbox', { name: '코디네이터에게 보낼 메시지' });
+  await box.fill('조합 중');
+  await box.evaluate((el) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })),
+  );
+  assert.equal(await box.inputValue(), '조합 중');
+
+  // One answer reaches two tasks and starts both.
+  assert.equal(await group('내 차례').locator('button').count(), 4);
+  await p.getByRole('textbox', { name: '답변', exact: true }).fill('OFF로 둔다');
+  await p.getByRole('textbox', { name: '근거' }).fill('담당자 메일');
+  await p.getByRole('checkbox', { name: 'WiperCtrl' }).check();
+  await click('답하고 2개 실행');
+  await group('진행 중').getByText('WiperCtrl').waitFor();
+  await task('MirrorCtrl').click();
+  await click('멈추기');
+  await group('멈춤').getByText('MirrorCtrl').waitFor({ timeout: 12000 });
+  await p.getByText('OFF로 둔다').waitFor();
+
+  // A finding is fixed or skipped; skipping survives a reload.
+  await task('LightCtrl').click();
+  await click('넘어가기');
+  await group('끝남').getByText('LightCtrl').waitFor();
+  await p.reload();
+  await group('끝남').getByText('LightCtrl').waitFor();
+  await task('SignalRx').click();
+  await click('고치게 하기');
+  await group('진행 중').getByText('SignalRx').waitFor();
+  await p.getByText('진행하지 못하고 멈췄어요.').waitFor({ timeout: 12000 });
+
+  // A proposal adds tasks without running them.
+  await side.locator('.home').click();
+  await say('SignalRx와 LightCtrl 타임아웃 점검 작업을 등록해줘');
+  await click('고치기');
+  await check('proposal');
+  await p.keyboard.press('Escape');
+  await click('2개 작업 추가');
+  await button('2개 실행').waitFor();
+  assert.equal(await group('시작 전').locator('button').count(), 2);
+  await click('2개 실행');
+  await group('진행 중').locator('button').nth(1).waitFor();
+  for (const name of ['작업 직접 추가', '결정', '모델 설정']) {
+    await click(name, side);
+    await dialog.waitFor();
+    await check(name);
+    await p.keyboard.press('Escape');
+  }
+
+  // Quitting keeps the queue, and nothing resumes until asked.
+  await say('MirrorCtrl 실행해줘');
+  await click('MirrorCtrl 실행');
+  await group('진행 중').getByText('차례 기다림').waitFor();
+  await click('끄기', side);
+  await click('끄기', dialog);
+  await p.getByRole('heading', { name: 'Conductor를 껐어요.' }).waitFor();
+  await server.done;
+  const again = await start(root);
+  try {
+    await p.goto(again.url);
+    await check('held');
+    await click('이어서 진행');
+    await button('이어서 진행').waitFor({ state: 'hidden' });
+  } finally {
+    await again.stop();
+  }
+});
+
+await scene(async ({ p, shot, root }) => {
+  const { dialog, button, click, side, group, task, check } = tools(p, shot);
+  const file = join(root, 'work', 'SignalRx', 'SignalRx.c');
+  const original = await readFile(file);
+  const seed = () => {
+    const made = spawnSync(process.env.PYTHON || 'python3', ['-BS', '-c', makeDraft, root], {
+      cwd: home,
+      encoding: 'utf8',
+    });
+    assert.equal(made.status, 0, made.stderr);
+  };
+  await task('SignalRx').click();
+  seed();
+  await button('바뀐 부분 보기').first().click();
+  await dialog.locator('.diffFile').waitFor();
+  await check('draft');
+  await click('버리기', dialog);
+  await click('버리기 확인', dialog);
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await readFile(file), original);
+  seed();
+  await button('바뀐 부분 보기').first().click();
+  await click('변경본 적용', dialog);
+  await click('적용 확인', dialog);
+  await dialog.waitFor({ state: 'hidden' });
+  assert.match(await readFile(file, 'utf8'), /PRIVATE DRAFT/);
+
+  // A manual edit can be confirmed once the review holding the file has ended.
+  await p.getByText('다른 세션이 리뷰하고 있어요').waitFor();
+  await writeFile(file, '/* direct revision */\n');
+  await button('이대로 확정').waitFor();
+  assert.ok(await button('이대로 확정').isDisabled());
+  await button('이대로 확정').click({ timeout: 15000 });
+  await button('이대로 확정').waitFor({ state: 'hidden' });
+  assert.match(await readFile(file, 'utf8'), /direct revision/);
+
+  // A new module waits for its file.
+  await click('작업 직접 추가', side);
+  await dialog.getByRole('combobox', { name: '모듈', exact: true }).fill('CabinLamp');
+  for (const [name, text] of [
+    ['기능 이름', '실내등'],
+    ['목표', '해제 구현'],
+    ['대상 파일', 'Lamp.c'],
+    ['완료 조건', '소등'],
+    ['근거', '합성 사양'],
+  ])
+    await dialog.getByRole('textbox', { name, exact: true }).fill(text);
+  await click('1개 작업 추가', dialog);
+  await dialog.waitFor({ state: 'hidden' });
+  await task('CabinLamp').click();
+  await p.getByText('work/CabinLamp/Lamp.c').waitFor();
+  await writeFile(join(root, 'work', 'CabinLamp', 'Lamp.c'), '/* ready */');
+  await group('시작 전').getByText('CabinLamp').waitFor();
+});
+console.log(
+  'PASS: answer, stop, fix, skip, propose, restart, draft, manual edit, new module, ' +
+    audits +
+    ' audits',
+);

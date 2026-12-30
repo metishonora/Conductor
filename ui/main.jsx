@@ -1,38 +1,35 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Menu, X } from 'lucide-react';
 import {
-  LayoutDashboard,
-  FileCode2,
-  NotebookText,
-  SlidersHorizontal,
-  MessageSquareText,
-  Power,
-  CircleCheck,
-  CircleAlert,
-  X,
-  Clock3,
-  Activity,
-} from 'lucide-react';
-import { Context, Button, IconButton, Logo, canRun, active, waiting, date } from './common.jsx';
-import { Overview, Reviews, Decisions, Settings } from './board.jsx';
+  Context,
+  useApp,
+  Button,
+  turns,
+  faults,
+  active,
+  waiting,
+  current,
+  stamp,
+  ids,
+  repeated,
+  featureOf,
+  day,
+} from './common.jsx';
+import { Coordinator } from './coordinator.jsx';
+import { Thread } from './thread.jsx';
 import Dialogs from './dialogs.jsx';
-import Rail from './rail.jsx';
 
 const initial = JSON.parse(document.getElementById('data').textContent);
 const token = initial.token,
   interactive = !!token;
 delete initial.token;
 document.getElementById('data').remove();
-const screens = {
-  overview: ['작업 현황', LayoutDashboard, Overview],
-  reviews: ['코드 리뷰', FileCode2, Reviews],
-  decisions: ['결정 기록', NotebookText, Decisions],
-  ...(interactive ? { settings: ['설정', SlidersHorizontal, Settings] } : {}),
-};
+const headers = { 'Content-Type': 'application/json', 'X-Conductor': token };
 async function readLocal(kind, body, signal) {
   const reply = await fetch('/api/' + kind, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Conductor': token },
+    headers,
     body: JSON.stringify(body),
     signal,
     cache: 'no-store',
@@ -41,134 +38,188 @@ async function readLocal(kind, body, signal) {
   if (!reply.ok) throw Error(result.error || '다시 시도하세요.');
   return result;
 }
-const storage = 'conductor-draft-' + initial.workspace;
-function remembered() {
-  try {
-    const item = interactive && JSON.parse(sessionStorage.getItem(storage));
-    if (
-      typeof item?.draft === 'string' &&
-      Array.isArray(item.scope) &&
-      item.scope.every((k) => initial.tasks.some((t) => t.id === k))
-    )
-      return item;
-  } catch {}
-  return { draft: '', scope: [] };
-}
-const previous = remembered();
+// Unsent text and skipped review notes belong to this browser, not to the shared record.
+const box = (area, key) => ({
+  get(fallback) {
+    try {
+      return JSON.parse(area.getItem(key)) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(value) {
+    try {
+      area.setItem(key, JSON.stringify(value));
+    } catch {}
+  },
+});
+const kept = box(window.sessionStorage, 'conductor-text-' + initial.workspace);
+const passed = box(window.localStorage, 'conductor-skip-' + initial.workspace);
 const randomKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(14)), (v) => v.toString(16).padStart(2, '0')).join(
     '',
   );
-const hashScreen = () =>
-  Object.hasOwn(screens, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const route = () => decodeURIComponent(location.hash.slice(1));
+
+function Sidebar() {
+  const { d, mine, page, go, open, interactive, menu } = useApp();
+  const rows = d.tasks.map((t) => {
+    const s = current(d, t),
+      own = mine.filter((x) => x.t.id === t.id);
+    const group = own.length
+      ? 0
+      : s === 'running' || s === 'queued'
+        ? 1
+        : s === 'done'
+          ? 4
+          : s === 'stopped'
+            ? 3
+            : 2;
+    const note = own.length
+      ? own[0].kind === 'finding'
+        ? '지적 ' + own.length + '건'
+        : own[0].label
+      : { queued: '차례 기다림' }[s] || '';
+    return { t, group, note, fault: own.length > 0 && faults.includes(own[0].kind) };
+  });
+  return (
+    <aside className={'side' + (menu ? ' shown' : '')}>
+      <button className="home" aria-current={!page ? 'page' : undefined} onClick={() => go('')}>
+        <b>코디네이터</b>
+        <span>{d.project}</span>
+      </button>
+      <nav aria-label="작업">
+        {['내 차례', '진행 중', '시작 전', '멈춤', '끝남'].map((title, i) => {
+          const list = rows.filter((r) => r.group === i);
+          return (
+            list.length > 0 && (
+              <section key={title} className={i === 0 ? 'mineGroup' : ''}>
+                <h2>{title}</h2>
+                {list.map(({ t, note, fault }) => (
+                  <button
+                    key={t.id}
+                    className={fault ? 'fault' : ''}
+                    aria-current={page === t.id ? 'page' : undefined}
+                    onClick={() => go(t.id)}
+                  >
+                    {i === 0 && <span className="lamp" aria-hidden="true" />}
+                    {i === 1 && !note && <span className="turning" aria-hidden="true" />}
+                    <span className="name">
+                      {t.module}
+                      {repeated(d, t) && <small>{featureOf(d, t)}</small>}
+                    </span>
+                    {note && <span className="note">{note}</span>}
+                  </button>
+                ))}
+              </section>
+            )
+          );
+        })}
+      </nav>
+      <div className="tools">
+        {interactive && <button onClick={() => open('plan')}>작업 직접 추가</button>}
+        <button onClick={() => open('decisions')}>결정</button>
+        {interactive && <button onClick={() => open('settings')}>모델 설정</button>}
+        {interactive && <button onClick={() => open('shutdown')}>끄기</button>}
+      </div>
+    </aside>
+  );
+}
 
 function App() {
-  const [d, setData] = useState(initial),
-    [screen, setScreen] = useState(hashScreen);
+  const [d, setData] = useState(initial);
+  const [hash, setHash] = useState(route);
   const [online, setOnline] = useState(interactive),
-    [offlineReason, reason] = useState(''),
+    [offReason, reason] = useState(''),
     [off, shutdown] = useState(false);
-  const [reviewFocus, targetReview] = useState(null);
-  const [registration, setRegistration] = useState(null);
   const [modal, setModal] = useState(null),
     [modalError, fail] = useState(''),
     [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState([]),
-    [scope, setScope] = useState(previous.scope),
-    [draft, setDraft] = useState(previous.draft);
-  const [rail, setRail] = useState(interactive ? 'chat' : 'runs'),
-    [mobile, setMobile] = useState(false);
-  const [toast, notify] = useState(null),
-    [focusKey, focus] = useState(0);
-  const refs = useRef({ seq: 0, etag: null, pending: false, posting: false, off: false });
-  const main = useRef(null);
-  const screenData = screens[screen] || screens.overview,
-    Page = screenData[2];
+  const [draft, setDraft] = useState(() => (interactive ? kept.get('') : ''));
+  const [skipped, setSkipped] = useState(() => passed.get([]));
+  const [toast, notify] = useState(null);
+  const [menu, setMenu] = useState(false);
+  const refs = useRef({ seq: 0, etag: null, pending: false, posting: false, off: false, data: initial });
+  const task = d.tasks.find((t) => t.id === hash);
+  const page = task ? task.id : '';
+  const mine = useMemo(() => turns(d, skipped), [d, skipped]);
+
   useEffect(() => {
-    if (interactive)
-      try {
-        if (!draft && !scope.length) sessionStorage.removeItem(storage);
-        else sessionStorage.setItem(storage, JSON.stringify({ scope, draft }));
-      } catch {}
-  }, [draft, scope]);
+    if (interactive) kept.set(draft);
+  }, [draft]);
+  useEffect(() => passed.set(skipped), [skipped]);
   useEffect(() => {
-    document.title = screenData[0] + ' · ' + d.project + ' — Conductor';
-    main.current?.scrollTo(0, 0);
-  }, [screen, d.project]);
+    document.title =
+      (mine.length ? '(' + mine.length + ') ' : '') + (task?.module || d.project) + ' - Conductor';
+  }, [mine.length, task?.module, d.project]);
   useEffect(() => {
-    const listener = () => {
-      setScreen(hashScreen());
-      setMobile(false);
-    };
-    window.addEventListener('hashchange', listener);
-    return () => window.removeEventListener('hashchange', listener);
+    const listen = () => setHash(route());
+    window.addEventListener('hashchange', listen);
+    return () => window.removeEventListener('hashchange', listen);
   }, []);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => notify(null), toast.error ? 6500 : 2900);
+    const timer = setTimeout(() => notify(null), toast.error ? 8000 : 2600);
     return () => clearTimeout(timer);
   }, [toast]);
+
   const refresh = useCallback(async (force = false) => {
     const r = refs.current;
-    if (!interactive || r.off || (!force && (r.pending || r.posting))) return;
+    if (!interactive || r.off || (!force && (r.pending || r.posting))) return r.data;
     const seq = ++r.seq;
     r.pending = true;
     const abort = new AbortController(),
       timer = setTimeout(() => abort.abort(), 6000);
     try {
-      const response = await fetch('/api/state', {
+      const reply = await fetch('/api/state', {
         headers: { 'X-Conductor': token, ...(r.etag && !force ? { 'If-None-Match': r.etag } : {}) },
         signal: abort.signal,
         cache: 'no-store',
       });
-      const data = response.status === 304 ? null : await response.json();
-      if (seq !== r.seq) return;
-      if (!response.ok && response.status !== 304)
+      const data = reply.status === 304 ? null : await reply.json();
+      if (seq !== r.seq) return r.data;
+      if (!reply.ok && reply.status !== 304)
         throw Error(data?.error || '로컬 서버에 다시 연결하고 있어요.');
       if (data) {
-        r.etag = response.headers.get('ETag');
+        r.etag = reply.headers.get('ETag');
+        r.data = data;
         setData(data);
-        setSelected((old) => old.filter((k) => data.tasks.some((t) => t.id === k && canRun(data, t))));
       }
       setOnline(true);
-      reason('');
-    } catch (err) {
+    } catch (e) {
       if (seq === r.seq) {
         setOnline(false);
         reason(
-          err instanceof TypeError || err.name === 'AbortError'
-            ? '연결이 끊겼어요. 마지막으로 확인한 상태입니다.'
-            : err.message,
+          e instanceof TypeError || e.name === 'AbortError'
+            ? '연결이 끊겼어요. 마지막으로 확인한 내용이에요.'
+            : e.message,
         );
       }
     } finally {
       clearTimeout(timer);
       if (seq === r.seq) r.pending = false;
     }
+    return r.data;
   }, []);
+  const lively =
+    active(d).length ||
+    waiting(d).length ||
+    d.messages?.some((m) => ['queued', 'running'].includes(m.state));
   useEffect(() => {
     if (!interactive || off) return;
     const update = () => refresh();
-    const timer = setInterval(
-      update,
-      active(d).length ||
-        waiting(d).length ||
-        d.messages?.some((m) => ['queued', 'running'].includes(m.state))
-        ? 480
-        : 1400,
-    );
+    const timer = setInterval(update, lively ? 600 : 1600);
     window.addEventListener('focus', update);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', update);
     };
-  }, [d, off, refresh]);
-  const nav = (name, id) => {
-    if (!Object.hasOwn(screens, name)) return;
-    setMobile(false);
-    setScreen(name);
-    location.hash = name;
-    if (name === 'reviews') targetReview(id ? { id } : null);
+  }, [lively, off, refresh]);
+
+  const go = (id) => {
+    setMenu(false);
+    location.hash = id;
+    setHash(id);
   };
   const close = () => {
     fail('');
@@ -176,26 +227,12 @@ function App() {
   };
   const open = (type, extra = {}) => {
     fail('');
-    setModal({ type, ...extra, key: randomKey(), data: d });
+    setMenu(false);
+    setModal({ type, ...extra, key: randomKey() });
   };
-  const showRail = (type) => {
-    setRail(type);
-    setMobile(window.matchMedia('(max-width: 1000px)').matches);
-  };
-  const ask = (keys) => {
-    if (draft.trim() && keys.join() != scope.join()) {
-      notify({
-        error: true,
-        text: '작성 중인 대화의 대상을 유지했어요. 대상 메뉴에서 변경할 수 있어요.',
-      });
-    } else setScope(keys);
-    showRail('chat');
-    focus((v) => v + 1);
-  };
-  const afterQueue = (keys) => {
-    showRail('runs');
-    setSelected((old) => old.filter((k) => !keys.includes(k)));
-  };
+  const skip = (key) => setSkipped((v) => [...v, key].slice(-500));
+
+  /** Resolves to the state after the action, or false. */
   async function send(body, opts = {}) {
     const r = refs.current;
     if (!interactive || r.off || r.posting) return false;
@@ -207,7 +244,7 @@ function App() {
     try {
       const reply = await fetch('/api/action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Conductor': token },
+        headers,
         body: JSON.stringify({ ...body, nonce: opts.nonce || randomKey() }),
         signal: abort.signal,
       });
@@ -216,18 +253,20 @@ function App() {
       if (body.action === 'shutdown') {
         r.off = true;
         shutdown(true);
-        setOnline(false);
-      } else {
-        await refresh(true);
-        if (data.registered?.length) setRegistration(data.registered[0]);
-        if (!opts.silent) notify({ text: data.message });
+        return r.data;
       }
-      return true;
-    } catch (err) {
+      const next = await refresh(true);
+      if (
+        !opts.silent &&
+        ['settings', 'ack', 'review', 'applyDraft', 'discardDraft'].includes(body.action)
+      )
+        notify({ text: data.message });
+      return next;
+    } catch (e) {
       const text =
-        err instanceof TypeError || err.name === 'AbortError'
-          ? '응답을 받지 못했어요. 다시 보내기 전에 실행 기록을 확인하세요.'
-          : err.message;
+        e instanceof TypeError || e.name === 'AbortError'
+          ? '응답을 받지 못했어요. 다시 보내기 전에 목록에서 상태를 확인하세요.'
+          : e.message;
       if (modal) fail(text);
       else notify({ text, error: true });
       await refresh(true);
@@ -238,145 +277,92 @@ function App() {
       r.posting = false;
     }
   }
+  const run = (tasks, { instruction = '', profile = {}, fresh = false, fix } = {}) =>
+    tasks.length > 0 &&
+    send(
+      {
+        action: 'run',
+        tasks: ids(tasks),
+        stamps: stamp(tasks),
+        instruction: instruction.trim(),
+        profile,
+        fresh,
+        ...(fix ? { fix } : {}),
+      },
+      { silent: true },
+    );
+
   if (off)
     return (
-      <main className="shutdown">
-        <Logo />
-        <h1>로컬 서버를 종료했어요.</h1>
+      <main className="gone">
+        <h1>Conductor를 껐어요.</h1>
         <p>
-          다시 사용하려면{' '}
-          {d.mode === 'demo' ? 'start.py를 실행하세요.' : '사내 실행 명령으로 다시 여세요.'}
+          {d.mode === 'demo'
+            ? '다시 쓰려면 start.py를 실행하세요.'
+            : '다시 쓰려면 사내 실행 명령으로 여세요.'}
         </p>
       </main>
     );
   const value = {
     d,
-    readLocal,
-    registration,
-    setRegistration,
-    reviewFocus,
-    interactive,
-    selected,
-    setSelected,
-    online,
-    modal,
-    modalError,
-    busy,
+    mine,
+    page,
+    go,
     open,
     close,
     send,
-    nav,
-    ask,
-    showRail,
-    afterQueue,
-    scope,
-    setScope,
+    run,
+    skip,
+    readLocal,
+    interactive,
+    online,
+    busy,
+    modal,
+    modalError,
     draft,
     setDraft,
-    rail,
-    setRail,
-    mobile,
-    setMobile,
-    focusKey,
+    menu,
   };
   return (
     <Context.Provider value={value}>
-      <header className="topbar">
-        <div className="identity">
-          <a className="brand" href="#overview">
-            <Logo />
-            Conductor
-          </a>
-          <span className="divider" />
-          <span className="project" title={d.project}>
-            {d.project}
-          </span>
-          <span className={'mode ' + (d.mode === 'cli' ? 'live' : '')}>
-            {!interactive ? '미리보기' : d.mode === 'demo' ? '모의' : '사내'}
-          </span>
-        </div>
-        <nav aria-label="주 메뉴">
-          {Object.entries(screens).map(([key, [name, Icon]]) => (
-            <a
-              key={key}
-              href={'#' + key}
-              aria-current={screen === key ? 'page' : undefined}
-              onClick={() => setMobile(false)}
+      <div className="app">
+        <Sidebar />
+        {menu && <button className="veil" aria-label="목록 닫기" onClick={() => setMenu(false)} />}
+        <main>
+          <div className="top">
+            <button
+              className="icon"
+              aria-label={menu ? '목록 닫기' : '작업 목록'}
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
             >
-              <Icon size={16} />
-              {name}
-            </a>
-          ))}
-        </nav>
-        <div className="utilities">
-          {interactive ? (
-            <>
-              <span className={'connection ' + (online ? '' : 'lost')}>
-                <i />
-                {online ? '로컬 연결됨' : '연결 끊김'}
-              </span>
-              <IconButton title="서버 종료" icon={Power} onClick={() => open('shutdown')} />
-            </>
-          ) : (
-            <span className="snapshot">{date(d.time)} 저장</span>
-          )}
-          <IconButton
-            className="railOpen"
-            title="대화 및 실행 기록 열기"
-            icon={interactive ? MessageSquareText : Activity}
-            onClick={() => setMobile(!mobile)}
-          />
-        </div>
-      </header>
-      <div className="layout">
-        <main ref={main} className="main">
-          <div className="content">
-            {!interactive && (
-              <div className="notice blue snapshotNotice">
-                <Clock3 size={17} />
-                <span>저장된 현황입니다. 대화와 작업 제어는 로컬 서버에서 사용할 수 있어요.</span>
-              </div>
-            )}
-            {interactive && !online && (
-              <div className="notice red" role="alert">
-                <CircleAlert size={16} />
-                {offlineReason}
-                <Button onClick={() => location.reload()}>다시 연결</Button>
-              </div>
-            )}
-            {d.errors.map((e, i) => (
-              <div className="notice red" key={i} role="alert">
-                {e}
-              </div>
-            ))}
-            {d.paused && interactive && (
-              <div className="notice amber">
-                <Clock3 size={17} />
-                이전 작업 {waiting(d).length}개가 대기 중이에요.
-                <Button onClick={() => send({ action: 'resumeQueue' })}>대기열 재개</Button>
-              </div>
-            )}
-            <Page />
+              {menu ? <X size={20} /> : <Menu size={20} />}
+            </button>
+            <span>{task?.module || '코디네이터'}</span>
+            {mine.length > 0 && <span className="note">내 차례 {mine.length}</span>}
           </div>
+          {!interactive && (
+            <p className="strip">{day(d.time)}에 저장한 화면이에요. 보기만 할 수 있어요.</p>
+          )}
+          {interactive && d.mode === 'demo' && (
+            <p className="strip">연습 모드예요. 실제 모델과 코드는 쓰지 않아요.</p>
+          )}
+          {interactive && !online && (
+            <p className="strip alarm" role="alert">
+              {offReason} <Button onClick={() => location.reload()}>다시 연결</Button>
+            </p>
+          )}
+          {d.errors.map((e, i) => (
+            <p className="strip alarm" key={i} role="alert">
+              {e}
+            </p>
+          ))}
+          {task ? <Thread key={task.id} t={task} /> : <Coordinator />}
         </main>
-        {mobile && (
-          <button
-            className="railBackdrop"
-            aria-label="대화 패널 닫기"
-            onClick={() => setMobile(false)}
-          />
-        )}
-        <Rail />
       </div>
       <Dialogs key={modal?.key || 'none'} />
-      <div className="snackWrap" role="status" aria-live="polite">
-        {toast && (
-          <div className={'snack ' + (toast.error ? 'error' : '')}>
-            {toast.error ? <CircleAlert size={17} /> : <CircleCheck size={17} />}
-            {toast.text}
-            <IconButton title="알림 닫기" icon={X} onClick={() => notify(null)} />
-          </div>
-        )}
+      <div className="toastArea" role="status" aria-live="polite">
+        {toast && <p className={toast.error ? 'alarm' : ''}>{toast.text}</p>}
       </div>
     </Context.Provider>
   );

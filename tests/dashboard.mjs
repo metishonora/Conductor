@@ -43,14 +43,11 @@ try {
   p.setDefaultTimeout(3000);
   async function load(path) {
     await p.goto(pathToFileURL(path).href);
-    await p.getByRole('heading', { name: '작업 현황', exact: true }).waitFor();
+    await p.locator('h1').waitFor();
     await p.evaluate(axe);
   }
-  const click = (name) => p.getByRole('button', { name, exact: true }).click();
-  const nav = async (name) => {
-    await p.getByRole('link', { name, exact: true }).click();
-    await p.getByRole('heading', { name, exact: true }).waitFor();
-  };
+  const side = p.locator('.side');
+  const task = (name) => side.locator('nav button').filter({ hasText: name }).first().click();
   async function audit(label) {
     await p.evaluate(() => document.fonts.ready);
     assert.equal(
@@ -71,26 +68,20 @@ try {
     if (list.length) errors.push([label, list]);
   }
   await load(main);
-  assert.equal(await p.locator('tbody tr').count(), 5);
-  assert.equal(await p.locator('textarea').count(), 0);
-  assert.equal(await p.getByText('작업 지시', { exact: true }).count(), 0);
-  assert.equal(await p.locator('input').count(), 0);
+  assert.equal(await side.locator('nav button').count(), 5);
+  assert.equal(await p.locator('textarea, input').count(), 0);
+  assert.equal(await p.getByText('모델 설정').count(), 0);
   await audit('home');
-  await click('단계 표 보기');
-  await audit('matrix');
-  await click('DoorLock SIL 검증 실패');
+  await task('DoorLock');
+  assert.match(await p.locator('main').innerText(), /기대 Locked/);
+  await p.locator('.run summary').first().click();
   await audit('failure report');
-  assert.match(await p.locator('dialog').innerText(), /기대 Locked/);
-  await p.keyboard.press('Escape');
-  await click('목록 보기');
-  await click('리뷰 보기');
-  await p.locator('.finding').first().waitFor();
-  assert.equal(await p.locator('.finding').count(), 2);
-  assert.equal(await p.getByText('수정 요청', { exact: true }).count(), 0);
-  await audit('review');
-  await nav('결정 기록');
+  await task('LightCtrl');
+  await p.getByText('리뷰 지적').waitFor();
+  assert.equal(await p.getByText('고치게 하기').count(), 0);
+  await side.getByRole('button', { name: '결정', exact: true }).click();
   await audit('decisions');
-  await nav('작업 현황');
+  await p.keyboard.press('Escape');
   for (const [width, height] of [
     [320, 710],
     [390, 844],
@@ -106,20 +97,11 @@ try {
   }
   for (const name of ['empty', 'failed-review', 'previous', 'long', 'damaged']) {
     await load(join(samples, name + '.html'));
-    if (name === 'empty') await p.getByText('아직 등록된 작업이 없어요.').waitFor();
-    if (name === 'failed-review') {
-      await nav('코드 리뷰');
-      await p.locator('main').getByText('실행 실패').waitFor();
-      assert.doesNotMatch(await p.locator('main').innerText(), /지적 사항을 찾지 못했어요/);
-    }
-    if (name === 'previous') {
-      await nav('코드 리뷰');
-      await p.locator('.historyToggle').click();
-      await p.getByText('이전 버전', { exact: true }).first().waitFor();
-    }
+    if (name === 'empty') await p.getByRole('heading', { name: '무엇을 만들까요?' }).waitFor();
+    if (name === 'failed-review') await side.getByText('리뷰 실패').first().waitFor();
     if (name === 'long') {
-      await nav('결정 기록');
-      assert.match(await p.locator('main').innerText(), /<\/script><img src=x>/);
+      await side.getByRole('button', { name: '결정', exact: true }).click();
+      assert.match(await p.locator('dialog').innerText(), /<\/script><img src=x>/);
       assert.equal(await p.locator('img').count(), 0);
       await p.setViewportSize({ width: 320, height: 720 });
     }
@@ -127,9 +109,7 @@ try {
     await audit(name);
   }
   assert.deepEqual(errors, []);
-  console.log(
-    'PASS: offline preview, 8 sizes, 18 accessibility checks, escaped and damaged records, no outbound requests',
-  );
+  console.log('PASS: offline preview, 8 sizes, escaped and damaged records, no outbound requests');
 } finally {
   await browser?.close();
   await rm(tmp, { recursive: true, force: true });

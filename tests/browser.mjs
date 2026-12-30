@@ -12,9 +12,11 @@ export const home = fileURLToPath(new URL('../', import.meta.url));
 export const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 export const launch = () =>
   chromium.launch(
-    existsSync(chromium.executablePath())
-      ? {}
-      : { channel: process.platform === 'win32' ? 'msedge' : 'chrome' },
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : existsSync(chromium.executablePath())
+        ? {}
+        : { channel: process.platform === 'win32' ? 'msedge' : 'chrome' },
   );
 export async function start(root) {
   const child = spawn(
