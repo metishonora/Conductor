@@ -5,6 +5,10 @@ import {
   Button,
   names,
   featureOf,
+  areaOf,
+  areaName,
+  threadsOf,
+  heard,
   allRuns,
   waiting,
   ids,
@@ -252,8 +256,7 @@ function Message({ m, previous }) {
     </div>
   );
 }
-function NextTurn() {
-  const { mine } = useApp();
+function NextTurn({ mine }) {
   const [at, move] = useState(0);
   if (!mine.length) return null;
   const turn = mine[at % mine.length];
@@ -318,10 +321,16 @@ export function Composer({
     </div>
   );
 }
-export function Coordinator() {
-  const { d, draft, setDraft, send, busy, online, interactive, mine } = useApp();
+export function Coordinator({ area }) {
+  const { d, said, setSaid, send, open, busy, online, interactive, mine: everyone } = useApp();
   const scroll = useRef(null);
-  const messages = d.messages || [];
+  const mine = everyone.filter((x) => areaOf(d, x.t) === area);
+  const threads = threadsOf(d, area);
+  const name = area ? areaName(d, area) + ' 코디네이터' : '코디네이터';
+  const draft = said[area] || '';
+  const setDraft = (v) =>
+    setSaid((all) => ({ ...all, [area]: typeof v === 'function' ? v(all[area] || '') : v }));
+  const messages = (d.messages || []).filter((m) => heard(d, m, area));
   const last = messages.at(-1);
   useEffect(() => {
     scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -329,28 +338,44 @@ export function Coordinator() {
   const say = async () => {
     const text = draft.trim();
     if (!text || busy) return;
-    if (await send({ action: 'chat', text, tasks: [] }, { silent: true }))
+    if (await send({ action: 'chat', text, tasks: [], ...(area ? { area } : {}) }, { silent: true }))
       setDraft((v) => (v.trim() === text ? '' : v));
   };
   return (
     <>
       <div className="scroll" ref={scroll}>
         <div className="column">
+          {area && (
+            <p className="crumb">
+              {(areaName(d, area) + ' ' + d.release).trim()} 사양을 맡고 있어요.{' '}
+              {interactive && (
+                <button className="link" onClick={() => open('area', { area })}>
+                  고치기
+                </button>
+              )}
+            </p>
+          )}
           {!messages.length && (
             <div className="opening">
               <h1>
-                {d.tasks.length
+                {threads.length
                   ? mine.length
                     ? '확인할 일이 ' + mine.length + '건 있어요.'
                     : '지금 확인할 일이 없어요.'
-                  : '무엇을 만들까요?'}
+                  : area
+                    ? areaName(d, area) + '에서 무엇을 할까요?'
+                    : '무엇을 만들까요?'}
               </h1>
               {interactive && (
                 <p>
-                  예를 들어 “SignalRx와 LightCtrl 타임아웃 점검해줘”라고 말하면 모듈별 작업으로 나눠요.
+                  {threads.length
+                    ? '예를 들어 “' +
+                      threads[0].module +
+                      ' 타임아웃 점검 작업 추가해줘”라고 말하면 스레드로 나눠요.'
+                    : '바꿀 모듈과 내용을 말하면 스레드로 나눠요.'}
                 </p>
               )}
-              {d.tasks.length > 0 && <Threads />}
+              {threads.length > 0 && <Threads area={area} />}
             </div>
           )}
           {messages.map((m, i) => (
@@ -366,14 +391,14 @@ export function Coordinator() {
               <Button onClick={() => send({ action: 'resumeQueue' })}>이어서 진행</Button>
             </p>
           )}
-          {interactive && <NextTurn />}
+          {interactive && <NextTurn mine={mine} />}
           {interactive && (
             <Composer
               value={draft}
               onChange={setDraft}
               onSend={say}
-              label="코디네이터에게 보낼 메시지"
-              placeholder="코디네이터에게 말하기"
+              label={name + '에게 보낼 메시지'}
+              placeholder={name + '에게 말하기'}
               disabled={!online || busy || !draft.trim()}
             />
           )}

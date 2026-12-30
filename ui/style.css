@@ -1303,3 +1303,55 @@ nav .name small {
 .findings .btn {
   margin-top: 8px;
 }
+
+/* Several coordinators */
+nav {
+  padding: 1px 1px 8px;
+}
+.lead > .tree {
+  margin-left: 16px;
+}
+.lead + .lead {
+  margin-top: 2px;
+}
+nav .home::before,
+nav .addLead::before {
+  display: none;
+}
+nav .home .name {
+  font-weight: 680;
+}
+nav .home .note {
+  color: var(--amber);
+}
+.addLead {
+  color: var(--soft);
+  font-size: 13px;
+}
+.lead + .addLead {
+  margin-top: 10px;
+}
+.release {
+  font-size: 14px;
+  color: var(--soft);
+  margin-bottom: 4px;
+}
+.mapHead > b {
+  font-weight: 680;
+}
+.map + .map {
+  margin-top: 0;
+}
+.none {
+  padding: 8px 0 0 22px;
+}
+.past > summary {
+  margin: 8px 0 0 22px;
+}
+.reach .more p {
+  margin-top: 6px;
+}
+.reach .more b {
+  font-weight: 600;
+  margin-right: 10px;
+}

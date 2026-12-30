@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -68,12 +68,31 @@ export async function start(root) {
     },
   };
 }
-export async function scene(work) {
+// The demo has two coordinators. A workspace made before that has one and no version.
+const single = `import sys; from pathlib import Path; from engine import records, runner; root=Path(sys.argv[1]).resolve()
+with records.transaction(root) as (b, ds):
+    b.pop("areas"); b.pop("release")
+    for f in b["features"]: f.pop("area"); f.pop("release")
+    runner.commit(root, b, ds)`;
+function prepare(root) {
+  for (const args of [
+    ['conductor.py', '-w', root, 'demo'],
+    ['-c', single, root],
+  ]) {
+    const made = spawnSync(process.env.PYTHON || 'python3', ['-BS', ...args], {
+      cwd: process.env.CONDUCTOR_RUNTIME || home,
+      encoding: 'utf8',
+    });
+    if (made.status) throw Error(made.stderr);
+  }
+}
+export async function scene(work, { one = false } = {}) {
   const tmp = await mkdtemp(join(tmpdir(), 'conductor-21-'));
   const root = join(tmp, '개인 모의 작업');
   let server, browser;
   try {
     await mkdir(join(home, 'test-results'), { recursive: true });
+    if (one) prepare(root);
     server = await start(root);
     browser = await launch();
     const p = await browser.newPage({

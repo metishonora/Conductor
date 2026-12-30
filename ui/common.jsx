@@ -28,6 +28,24 @@ export const ids = (tasks) => tasks.map((t) => t.id);
 export const filesOf = (t) => [...t.files, ...t.context].map((f) => t.module + '/' + f);
 export const repeated = (d, t) => d.tasks.some((x) => x.id !== t.id && x.module === t.module);
 export const featureOf = (d, t) => d.features.find((f) => f.id === t.feature)?.title || t.feature;
+const featureRow = (d, t) => d.features.find((f) => f.id === t.feature);
+/** The coordinator a thread belongs to; '' is the one without a specification of its own. */
+export const areaOf = (d, t) => featureRow(d, t)?.area || '';
+export const releaseOf = (d, t) => featureRow(d, t)?.release || '';
+export const areaName = (d, key) => d.areas.find((a) => a.id === key)?.title || '코디네이터';
+export const areaPage = (key) => (key ? '~' + key : '');
+export const threadsOf = (d, key) => d.tasks.filter((t) => areaOf(d, t) === key);
+/** A conversation holds what was said there and what happened to its own threads. */
+export const heard = (d, m, key) =>
+  m.area !== undefined || !m.tasks.length
+    ? (m.area || '') === key
+    : m.tasks.some((id) => d.tasks.some((t) => t.id === id && areaOf(d, t) === key));
+export const areasOf = (d) => [
+  ...d.areas.map((a) => a.id),
+  ...(!d.areas.length || threadsOf(d, '').length || d.messages?.some((m) => heard(d, m, ''))
+    ? ['']
+    : []),
+];
 export const names = (d, keys = []) =>
   keys.map((k) => d.tasks.find((t) => t.id === k)?.module || k).join(', ');
 export const allRuns = (d) => [...d.tasks.flatMap((t) => t.history), ...d.reviews];
@@ -252,6 +270,7 @@ export function standing(d, t, mine) {
       : group === 1 && s === 'done'
         ? '리뷰 중'
         : '';
-  return { t, group, note, fault: own.length > 0 && faults.includes(own[0].kind) };
+  const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
+  return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };
 }
 export const withModel = (v) => modelName(v) + (v ? ' ' + (labels[v.effort] || v.effort) : '');

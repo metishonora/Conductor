@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .common import BASE, ROLES, atomic, digest, read_text, require
 
 COMMON = "common"
@@ -9,7 +11,12 @@ KEYS = (COMMON, *ROLES)
 LIMIT = 12000
 
 
+AREA = re.compile(r"A\d{2,}")
+
+
 def default(key):
+    if AREA.fullmatch(key):
+        return ""
     if key == "review":
         text = read_text(BASE / "skills/final-code-review/SKILL.md").split("---", 2)[-1]
     else:
@@ -18,7 +25,7 @@ def default(key):
 
 
 def path(root, key):
-    require(key in KEYS, "알 수 없는 역할입니다.")
+    require(isinstance(key, str) and (key in KEYS or AREA.fullmatch(key)), "알 수 없는 역할입니다.")
     return root / "guides" / (key + ".md")
 
 
@@ -32,20 +39,25 @@ def read(root, key):
     return text
 
 
-def compose(root, role):
+def compose(root, role, area=None):
     """What a run of this role receives, after the fixed rules."""
-    return "\n\n".join(t for t in (read(root, COMMON), read(root, role)) if t)
+    keys = (COMMON, *((area,) if area else ()), role)
+    return "\n\n".join(t for t in (read(root, k) for k in keys) if t)
 
 
-def fingerprint(root, role):
-    return digest(compose(root, role))[:16]
+def fingerprint(root, role, area=None):
+    return digest(compose(root, role, area))[:16]
 
 
-def summary(root):
-    return {role: fingerprint(root, role) for role in ROLES}
+def summary(root, areas=()):
+    """Keyed by role, or by area/role where a coordinator adds its own guidance."""
+    result = {role: fingerprint(root, role) for role in ROLES}
+    for area in areas:
+        result.update({area + "/" + role: fingerprint(root, role, area) for role in ROLES})
+    return result
 
 
-def listing(root):
+def listing(root, areas=()):
     return [
         {
             "key": key,
@@ -54,7 +66,7 @@ def listing(root):
             "custom": path(root, key).exists(),
             "version": digest(text),
         }
-        for key in KEYS
+        for key in (*KEYS, *areas)
         for text in [read(root, key)]
     ]
 

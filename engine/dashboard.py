@@ -51,6 +51,8 @@ def empty():
         "errors": [],
         "stages": STAGES,
         "features": [],
+        "areas": [],
+        "release": "",
     }
 
 
@@ -116,6 +118,7 @@ def public_run(root, row, model):
 def build_model(root, b, ds):
     data = empty()
     data.update(project=b["project"], mode=b["mode"], features=b["features"], decisions=ds)
+    data.update(areas=b.get("areas", []), release=b.get("release", ""))
     for task in b["tasks"]:
         item = dict(task)
         item["decisions"] = [d["id"] for d in current_decisions(ds, task)]

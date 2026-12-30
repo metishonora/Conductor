@@ -7,6 +7,7 @@ from contextlib import ExitStack
 
 from . import (
     agents,
+    areas,
     coordinator,
     dashboard,
     drafts,
@@ -17,6 +18,7 @@ from . import (
     tickets,
 )
 from .common import (
+    ROLES,
     Problem,
     atomic,
     digest,
@@ -281,7 +283,7 @@ class Desk:
                 stopping=[r["id"] for r in runner.active(b) if stop_file(self.root, r["id"]).exists()],
             )
             try:
-                model["guides"] = guides.summary(self.root)
+                model["guides"] = guides.summary(self.root, [a["id"] for a in areas.book(b)])
             except (Problem, OSError) as exc:
                 model["errors"].append(str(exc) if isinstance(exc, Problem) else "지침 파일을 확인하세요.")
             if self.warning:
@@ -289,21 +291,23 @@ class Desk:
             return model
 
     def catalog(self, body):
-        require(isinstance(body, dict) and set(body) <= {"proposal"}, "제안 번호를 확인하세요.")
+        require(isinstance(body, dict) and set(body) <= {"proposal", "area"}, "제안 번호를 확인하세요.")
         with records.transaction(self.root) as (b, _):
             msg = planning.message(b, body["proposal"]) if body.get("proposal") is not None else None
             allowed = planning.scope(b, msg["tasks"]) if msg else None
-        return planning.catalog(self.root, allowed)
+            area = areas.check(b, msg.get("area") if msg else body.get("area"))
+            taken = areas.foreign(b, area)
+        return planning.catalog(self.root, allowed, taken)
 
     def guides(self, body):
         require(body == {}, "요청 형식을 확인하세요.")
-        with records.transaction(self.root):
-            rows = guides.listing(self.root)
+        with records.transaction(self.root) as (b, _):
+            rows = guides.listing(self.root, [a["id"] for a in areas.book(b)])
         for row in rows:
             if row["key"] == "coordinator":
                 row["fixed"] = coordinator.POLICY.strip()
             else:
-                row["fixed"] = "" if row["key"] == guides.COMMON else agents.fixed(row["key"])
+                row["fixed"] = agents.fixed(row["key"]) if row["key"] in ROLES else ""
         return {"limit": guides.LIMIT, "guides": rows}
 
     def compare(self, body):
@@ -358,7 +362,17 @@ class Desk:
             settings.persist(body.get("roles"))
             return "역할별 기본값을 저장했어요."
         if action == "guide":
+            if body.get("role") not in guides.KEYS:
+                areas.check(b, body.get("role"))
             return guides.save(root, body.get("role"), body.get("text"), body.get("version"))
+        if action == "area":
+            return {"message": "코디네이터를 저장했어요.", "area": areas.save(b, body)}
+        if action == "deleteArea":
+            areas.remove(root, b, body.get("area"))
+            return "코디네이터를 지웠어요."
+        if action == "release":
+            b["release"] = label(body.get("version"), "사양 버전", 40)
+            return "사양 버전을 바꿨어요."
         if action == "resumeQueue":
             require(d["paused"], "이미 실행 중인 대기열입니다.")
             d["paused"] = False
@@ -396,9 +410,18 @@ class Desk:
                 sum(m["state"] in ("queued", "running") for m in d["messages"]) < 8,
                 "대기 중인 대화가 많습니다. 잠시 후 다시 보내세요.",
             )
-            parent = coordinator.append(d, "user", label(body.get("text"), "메시지"), ids)
+            area = areas.check(b, body.get("area"))
+            where = {"area": area} if area else {}
+            parent = coordinator.append(d, "user", label(body.get("text"), "메시지"), ids, **where)
             coordinator.append(
-                d, "coordinator", "", ids, parent=parent["id"], state="queued", requested=profile
+                d,
+                "coordinator",
+                "",
+                ids,
+                parent=parent["id"],
+                state="queued",
+                requested=profile,
+                **where,
             )
             return "메시지를 보냈어요."
         stamps = body.get("stamps", {})
@@ -507,7 +530,8 @@ class Desk:
             message = feature + " 자동 리뷰 보류 · " + reason
             d = tickets.book(b)
             if not any(m["text"] == message for m in d["messages"][-8:]):
-                coordinator.append(d, "system", message, [])
+                owner = areas.of_feature(b, feature)
+                coordinator.append(d, "system", message, [], **({"area": owner} if owner else {}))
             return None
 
     def loop(self, work):
@@ -652,7 +676,7 @@ class Desk:
             records.save(self.root, b)
             try:
                 packet = coordinator.context(self.root, b, ds, msg)
-                guide = guides.compose(self.root, "coordinator")
+                guide = guides.compose(self.root, "coordinator", msg.get("area"))
                 settings = Settings(self.root)
                 profile = settings.resolve("coordinator", overrides=overrides(msg["requested"]))
                 require(profile == msg["requested"], "모델 설정이 바뀌었습니다. 다시 요청하세요.")

@@ -47,6 +47,7 @@ FILES = (
     "engine/desk.py",
     "engine/drafts.py",
     "engine/guides.py",
+    "engine/areas.py",
     "engine/publication.py",
     "engine/planning.py",
     "engine/tickets.py",

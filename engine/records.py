@@ -170,7 +170,10 @@ def add_plan(root, b, plan):
             except OSError:
                 pass
         raise
-    b["features"].append({"id": feature, "title": title})
+    added = {"id": feature, "title": title}
+    if b.get("release"):
+        added["release"] = b["release"]
+    b["features"].append(added)
     b["tasks"].extend(tasks)
 
 
@@ -363,6 +366,9 @@ def load(root):
     for f in b["features"]:
         require(type(f.get("requires_files", False)) is bool, "파일 준비 조건을 확인하세요.")
         label(f["title"], "기능 이름", 150)
+    from .areas import validate as validate_areas
+
+    validate_areas(b)
     seen = set()
     for d in ds:
         tag(d["id"])

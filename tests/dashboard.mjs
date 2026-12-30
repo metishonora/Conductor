@@ -47,7 +47,7 @@ try {
     await p.evaluate(axe);
   }
   const side = p.locator('.side');
-  const task = (name) => side.locator('nav button').filter({ hasText: name }).first().click();
+  const task = (name) => p.locator('.map li button').filter({ hasText: name }).first().click();
   async function audit(label) {
     await p.evaluate(() => document.fonts.ready);
     assert.equal(
@@ -68,7 +68,8 @@ try {
     if (list.length) errors.push([label, list]);
   }
   await load(main);
-  assert.equal(await side.locator('nav button').count(), 5);
+  assert.equal(await side.locator('.home').count(), 2);
+  assert.equal(await p.locator('.map li').count(), 5);
   assert.equal(await p.locator('textarea, input').count(), 0);
   assert.equal(await p.getByText('역할과 지침').count(), 0);
   await audit('home');

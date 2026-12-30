@@ -45,6 +45,8 @@ export function Roles() {
       await load();
     }
   };
+  const areaTab = d.areas.find((a) => a.id === key);
+  const tab = areaTab ? areaTab.title : tabs[key];
   const cfg = d.profiles || {};
   const base = cfg.roles?.[key];
   const outdated = draft && row && draft.version !== row.version;
@@ -53,14 +55,18 @@ export function Roles() {
       <div className="column roles">
         <h1>역할과 지침</h1>
         <div className="tabs">
-          {Object.entries(tabs).map(([k, name]) => (
+          {[...Object.entries(tabs), ...d.areas.map((a) => [a.id, a.title])].map(([k, name]) => (
             <button key={k} aria-pressed={k === key} onClick={() => pick(k)}>
               {name}
               {drafts[k] && <span className="lamp" role="img" aria-label="저장하지 않음" />}
             </button>
           ))}
         </div>
-        <p className="quiet">{about[key]}</p>
+        <p className="quiet">
+          {areaTab
+            ? tab + ' 코디네이터와 그 스레드, 리뷰에만 전달돼요. 이 사양에서만 지킬 것을 적으세요.'
+            : about[key]}
+        </p>
         {key !== 'common' && base && (
           <div className="roleModel">
             <span>모델</span>
@@ -90,7 +96,8 @@ export function Roles() {
           <>
             <textarea
               className="guide"
-              aria-label={tabs[key] + ' 지침'}
+              aria-label={tab + ' 지침'}
+              placeholder={areaTab ? '예: 이 사양에서 쓰는 용어, 지켜야 할 규칙' : ''}
               maxLength={data.limit}
               value={text}
               onChange={(e) => change(e.target.value)}
@@ -110,7 +117,9 @@ export function Roles() {
                     ? '아직 저장하지 않았어요.'
                     : row.custom
                       ? '직접 고친 지침이에요.'
-                      : '기본 지침이에요.'}
+                      : areaTab
+                        ? '아직 적은 지침이 없어요.'
+                        : '기본 지침이에요.'}
               </span>
               <span className="acts">
                 {draft ? (
@@ -125,7 +134,7 @@ export function Roles() {
                 ) : (
                   row.custom && (
                     <Button disabled={busy} onClick={() => save(null)}>
-                      기본으로 되돌리기
+                      {areaTab ? '비우기' : '기본으로 되돌리기'}
                     </Button>
                   )
                 )}

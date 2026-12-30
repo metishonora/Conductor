@@ -12,6 +12,10 @@ import {
   covers,
   reviewing,
   featureOf,
+  areaOf,
+  areaName,
+  areaPage,
+  releaseOf,
   repeated,
   time,
   day,
@@ -41,7 +45,8 @@ const said = (v) => v && v !== '없음' && v;
 function Details({ r }) {
   const { d } = useApp();
   const rep = r.report;
-  const now = d.guides?.[r.role];
+  const owner = d.features.find((f) => f.id === r.feature)?.area;
+  const now = d.guides?.[(owner ? owner + '/' : '') + r.role];
   const facts = [
     ['검증 근거', rep?.evidence],
     ['시도한 방법', said(rep?.attempts)],
@@ -211,10 +216,11 @@ export function Thread({ t }) {
       <div className="scroll" ref={scroll}>
         <div className="column thread">
           <p className="crumb">
-            <button className="link" onClick={() => go('')}>
-              코디네이터
+            <button className="link" onClick={() => go(areaPage(areaOf(d, t)))}>
+              {areaName(d, areaOf(d, t))}
             </button>
-            가 맡긴 스레드
+            {areaOf(d, t) ? ' 코디네이터가 맡긴 스레드' : '가 맡긴 스레드'}
+            {releaseOf(d, t) && ', 사양 ' + releaseOf(d, t)}
           </p>
           <h1>{t.module}</h1>
           <p className="goal">{t.goal}</p>

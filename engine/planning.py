@@ -79,7 +79,7 @@ def scope(b, ids):
     return modules
 
 
-def catalog(root, allowed=None):
+def catalog(root, allowed=None, foreign=()):
     """Bounded, filename-only inventory. Do not follow hidden, linked or external paths."""
     work = root / "work"
     require(work.resolve() == work and work.is_dir(), "작업 폴더를 확인하세요.")
@@ -88,7 +88,7 @@ def catalog(root, allowed=None):
     scanned = 0
     truncated = False
     for folder in sorted(work.iterdir(), key=lambda p: p.name.casefold()):
-        if allowed is not None and folder.name not in allowed:
+        if folder.name.casefold() in foreign or (allowed is not None and folder.name not in allowed):
             continue
         try:
             tag(folder.name)
@@ -194,12 +194,18 @@ def commit(root, b, body):
         msg["resolution"] = {"state": "discarded"}
         return None, []
     plan = validate(body.get("plan"), scope(b, msg["tasks"]) if msg else None)
+    from . import areas
+
+    area = areas.check(b, msg.get("area") if msg else body.get("area"))
+    areas.own(b, area, [t["module"] for t in plan["tasks"]])
     feature = next_id("F", {f["id"].casefold() for f in b["features"]})
     existing = {t["id"].casefold() for t in b["tasks"]}
     for task in plan["tasks"]:
         task["id"] = next_id("T", existing)
     records.add_plan(root, b, dict(plan, id=feature))
     b["features"][-1]["requires_files"] = True
+    if area is not None:
+        b["features"][-1]["area"] = area
     ids = [t["id"] for t in plan["tasks"]]
     if msg:
         msg["resolution"] = {"state": "registered", "feature": feature, "tasks": ids}

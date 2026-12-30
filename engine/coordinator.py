@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import agents, dashboard, launch, planning, tickets
+from . import agents, areas, dashboard, launch, planning, tickets
 from .common import Problem, encode, label, now, require
 from .process import failure, invoke, log_file, stop_file
 
@@ -19,6 +19,7 @@ CONTRACT = {
     "briefs": [{"task": "대상 작업 ID", "text": "이 스레드에만 전달할 지시"}],
 }
 POLICY = """Conductor의 읽기 전용 코디네이터다. 보이는 범위의 대화와 현황만 사용한다.
+area가 있으면 그 사양을 맡은 코디네이터다. 다른 사양의 작업은 보이지 않으므로 추측하지 말고 해당 코디네이터에게 묻도록 안내한다.
 사용자가 질문하면 간결히 답하고 action은 none, tasks는 []로 둔다.
 명시적인 작업 요청에는 run, 구현 파일의 일반 코드 리뷰 요청에는 review를 제안할 수 있다.
 새 작업을 나누거나 등록하라는 명시적 요청이면 plan으로 제안한다. tasks는 빈 배열, plan은 기능 이름과 작업 목록으로 채운다.
@@ -98,10 +99,12 @@ def append(desk, role, text, tasks, **extra):
 def context(root, b, ds, msg):
     board = dashboard.build_model(root, b, ds)
     ids = set(msg["tasks"])
+    area = msg.get("area")
+    owner = {f["id"]: f.get("area") for f in b["features"]}
     queued = {j.get("task") for j in tickets.waiting(b)}
     tasks = []
     for t in board["tasks"]:
-        if ids and t["id"] not in ids:
+        if t["id"] not in ids if ids else owner[t["feature"]] != msg.get("area"):
             continue
         run = next(iter(t["history"]), {})
         report = run.get("report", {})
@@ -122,7 +125,11 @@ def context(root, b, ds, msg):
     previous = [
         m
         for m in rows[: rows.index(current)]
-        if m["state"] == "done" and set(m["tasks"]) == ids and m["role"] != "system"
+        if m["state"] == "done"
+        and set(m["tasks"]) == ids
+        and m.get("area") == area
+        and not m.get("command")
+        and m["role"] != "system"
     ][-8:]
     history = [{"role": m["role"], "text": m["text"][:1000]} for m in previous]
     continuing = bool(previous and previous[-1].get("awaiting_plan")) and not re.search(
@@ -130,11 +137,12 @@ def context(root, b, ds, msg):
     )
     return {
         "project": b["project"],
+        **({"area": areas.describe(b, area)} if area else {}),
         "tasks": tasks,
         "history": history,
         "request": current["text"],
         "scoped": bool(ids),
-        "catalog": planning.catalog(root, planning.scope(b, ids))
+        "catalog": planning.catalog(root, planning.scope(b, ids), areas.foreign(b, area))
         if planning.intent(current["text"]) or continuing
         else None,
         "output": CONTRACT,
