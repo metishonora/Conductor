@@ -1,18 +1,6 @@
 import React, { useState } from 'react';
 import { Plan, Draft, DiscardPlan } from './planning.jsx';
-import {
-  useApp,
-  Modal,
-  Button,
-  ConfirmButtons,
-  ProfilePicker,
-  roles,
-  names,
-  day,
-  stamp,
-  active,
-  waiting,
-} from './common.jsx';
+import { useApp, Modal, Button, ConfirmButtons, names, day, stamp, active, waiting } from './common.jsx';
 import { Reach } from './turn.jsx';
 
 function Decide({ m }) {
@@ -103,55 +91,6 @@ function Decisions() {
     </Modal>
   );
 }
-function Settings() {
-  const { d, send, busy, close } = useApp();
-  const cfg = d.profiles || {};
-  const [draft, change] = useState(null);
-  const entries = draft?.entries || cfg.saved || {};
-  const save = async (roles) => {
-    if (await send({ action: 'settings', version: draft?.version || d.settingsVersion, roles })) close();
-  };
-  return (
-    <Modal
-      title="모델 설정"
-      sub="다음에 실행하는 작업부터 적용돼요."
-      foot={
-        <>
-          {Object.keys(cfg.saved || {}).length > 0 && (
-            <Button kind="text" disabled={busy} onClick={() => save({})}>
-              처음 설정으로
-            </Button>
-          )}
-          <span className="spacer" />
-          <ConfirmButtons title="저장" disabled={!draft} submit={() => save(entries)} />
-        </>
-      }
-    >
-      <div className="settings">
-        {Object.keys(roles).map((role) => (
-          <div key={role}>
-            <span>{roles[role]}</span>
-            <ProfilePicker
-              role={role}
-              base={cfg.roles?.[role]}
-              value={entries[role] || {}}
-              onChange={(v) => {
-                const base = cfg.roles?.[role];
-                change({
-                  version: draft?.version || d.settingsVersion,
-                  entries: {
-                    ...entries,
-                    [role]: { model: v.model || base?.alias, effort: v.effort || base?.effort },
-                  },
-                });
-              }}
-            />
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
 function Shutdown() {
   const { d, send, close } = useApp();
   const n = active(d).length,
@@ -183,7 +122,6 @@ export default function Dialogs() {
     draft: Draft,
     decide: Decide,
     decisions: Decisions,
-    settings: Settings,
     shutdown: Shutdown,
   }[m.type];
   return View ? <View m={m} /> : null;

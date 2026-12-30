@@ -22,6 +22,8 @@ efforts = []
 driver = "claude"
 id = ""
 efforts = []
+# 동시에 실행할 수 있는 작업 수(1~2). 병렬로 돌리면 느려지는 모델은 1로 둡니다.
+parallel = 1
 
 # 사내에서 확인한 모델 ID와 지원 강도를 지정하고 주석을 해제하세요.
 # [models.hydrogen]

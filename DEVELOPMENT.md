@@ -16,6 +16,8 @@
 | `engine/agents.py` / `process.py` | CLI 실행과 종료, 출력 계약 검증, 실패 분류 |
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
+| `engine/guides.py` / `templates/guides` | 역할별 지침의 기본값, 저장, 실행에 전달할 내용. 고정 규칙은 `templates/AGENTS.md`와 `engine/coordinator.py` |
+| `ui/board.jsx` / `roles.jsx` | 코디네이터에 매달린 스레드 지도, 역할별 모델과 지침 편집 |
 | `ui/coordinator.jsx` / `thread.jsx` / `turn.jsx` | 코디네이터 대화, 작업 한 건, 사용자가 답할 한 건. `common.jsx`의 `turns()`가 답할 일의 종류와 순서를 정함 |
 | `tools/package.py` | 새 시험용 작업 폴더에서 미리보기 생성, 허용 목록으로 배포, 압축 해제 검사 |
 

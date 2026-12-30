@@ -70,12 +70,15 @@ try {
   await load(main);
   assert.equal(await side.locator('nav button').count(), 5);
   assert.equal(await p.locator('textarea, input').count(), 0);
-  assert.equal(await p.getByText('모델 설정').count(), 0);
+  assert.equal(await p.getByText('역할과 지침').count(), 0);
   await audit('home');
   await task('DoorLock');
   assert.match(await p.locator('main').innerText(), /기대 Locked/);
-  await p.locator('.run summary').first().click();
+  await p.getByText('자세히').first().click();
   await audit('failure report');
+  await side.getByRole('button', { name: '현황', exact: true }).click();
+  assert.equal(await p.locator('.map li').count(), 5);
+  await audit('board');
   await task('LightCtrl');
   await p.getByText('리뷰 지적').waitFor();
   assert.equal(await p.getByText('고치게 하기').count(), 0);

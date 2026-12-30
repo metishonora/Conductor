@@ -98,7 +98,8 @@ await scene(async ({ p, shot, root, server }) => {
   await task('MirrorCtrl').click();
   await click('멈추기');
   await group('멈춤').getByText('MirrorCtrl').waitFor({ timeout: 12000 });
-  await p.getByText('OFF로 둔다').waitFor();
+  await p.getByText('전달되는 내용').click();
+  await p.getByText('OFF로 둔다').first().waitFor();
 
   // A finding is fixed or skipped; skipping survives a reload.
   await task('LightCtrl').click();
@@ -122,16 +123,64 @@ await scene(async ({ p, shot, root, server }) => {
   assert.equal(await group('시작 전').locator('button').count(), 2);
   await click('2개 실행');
   await group('진행 중').locator('button').nth(1).waitFor();
-  for (const name of ['작업 직접 추가', '결정', '모델 설정']) {
+  for (const name of ['작업 직접 추가', '결정']) {
     await click(name, side);
     await dialog.waitFor();
     await check(name);
     await p.keyboard.press('Escape');
   }
 
+  // The board shows the same threads hanging from the coordinator.
+  await click('현황', side);
+  assert.equal(await p.locator('.map li').count(), 7);
+  await check('board');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await check('board-390');
+  await p.setViewportSize({ width: 1440, height: 900 });
+
+  // A guide is edited, kept while moving around, saved, seen on disk and restored.
+  await click('역할과 지침', side);
+  await click('설계 및 구현');
+  const guide = p.getByRole('textbox', { name: '설계 및 구현 지침' });
+  const original = await guide.inputValue();
+  assert.match(original, /이름 있는 상수/);
+  await guide.fill('빌드는 make sil 로 한다.');
+  await click('현황', side);
+  await click('역할과 지침', side);
+  await p.getByRole('button', { name: /설계 및 구현/ }).click();
+  assert.equal(await guide.inputValue(), '빌드는 make sil 로 한다.');
+  await check('roles');
+  await click('저장');
+  await button('기본으로 되돌리기').waitFor();
+  assert.match(await readFile(join(root, 'guides', 'implementation.md'), 'utf8'), /make sil/);
+  await click('기본으로 되돌리기');
+  await button('기본으로 되돌리기').waitFor({ state: 'hidden' });
+  assert.equal(await guide.inputValue(), original);
+  await click('코드 리뷰');
+  await p.getByLabel('코드 리뷰 추론 강도').selectOption('medium');
+  await p.locator('.toastArea').getByText('저장').waitFor();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await check('roles-390');
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await side.locator('.home').click();
+
+  // Each thread gets its own words, which can be changed before they are sent.
+  await group('진행 중').waitFor({ state: 'hidden', timeout: 20000 });
+  await say('DoorLock이랑 WiperCtrl 실행해줘');
+  await click('지시 고치기');
+  await p.getByRole('textbox', { name: 'WiperCtrl에 전달할 지시' }).fill('주차 위치만 확인');
+  await click('2개 스레드에 맡기기');
+  await p.locator('.handed').last().getByText('주차 위치만 확인').waitFor();
+  await check('handed');
+  await task('WiperCtrl').click();
+  await p.locator('.mine').getByText('주차 위치만 확인').waitFor({ timeout: 20000 });
+  await side.locator('.home').click();
+
   // Quitting keeps the queue, and nothing resumes until asked.
-  await say('MirrorCtrl 실행해줘');
-  await click('MirrorCtrl 실행');
+  // Both use a model that is limited to one run, so the second has to wait.
+  await group('진행 중').waitFor({ state: 'hidden', timeout: 20000 });
+  await say('DoorLock이랑 WiperCtrl 실행해줘');
+  await click('2개 스레드에 맡기기');
   await group('진행 중').getByText('차례 기다림').waitFor();
   await click('끄기', side);
   await click('끄기', dialog);
@@ -176,7 +225,7 @@ await scene(async ({ p, shot, root }) => {
   assert.match(await readFile(file, 'utf8'), /PRIVATE DRAFT/);
 
   // A manual edit can be confirmed once the review holding the file has ended.
-  await p.getByText('다른 세션이 리뷰하고 있어요').waitFor();
+  await p.getByText('새 세션에서 코드를 읽고 있어요').waitFor();
   await writeFile(file, '/* direct revision */\n');
   await button('이대로 확정').waitFor();
   assert.ok(await button('이대로 확정').isDisabled());
@@ -203,7 +252,7 @@ await scene(async ({ p, shot, root }) => {
   await group('시작 전').getByText('CabinLamp').waitFor();
 });
 console.log(
-  'PASS: answer, stop, fix, skip, propose, restart, draft, manual edit, new module, ' +
+  'PASS: answer, stop, fix, skip, propose, guides, briefs, board, restart, draft, manual edit, new module, ' +
     audits +
     ' audits',
 );

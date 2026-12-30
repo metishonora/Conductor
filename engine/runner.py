@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 
-from . import agents, publication, staging, tickets
+from . import agents, guides, publication, staging, tickets
 from .common import (
     LEVELS,
     Problem,
@@ -427,7 +427,7 @@ def run_one(
             if prior:
                 handoff = get_report(root, prior)
                 agents.validate(handoff)
-            packet = agents.worker_input(t, ds, handoff)
+            packet = agents.worker_input(t, ds, handoff, guides.compose(root, t["role"]))
             if instruction is not None:
                 instruction = label(instruction, "추가 지시")
                 packet["instruction"] = instruction
@@ -453,6 +453,7 @@ def run_one(
                 session_key=key,
                 resumed=bool(prev),
                 instruction=instruction,
+                guide=guides.fingerprint(root, t["role"]),
                 scope=outside_scope(root, t),
                 changed=[],
                 decisions=[d["id"] for d in packet["decisions"]],
@@ -523,7 +524,7 @@ def review(
             settings = Settings(root)
             request = settings.resolve("review", modules[0] if len(modules) == 1 else None, overrides)
             settings.preflight(b["mode"], live, request)
-            packet = agents.review_input(snapshot)
+            packet = agents.review_input(snapshot, guides.compose(root, "review"))
             r = reserve(
                 root,
                 b,
@@ -536,6 +537,7 @@ def review(
                 automatic=automatic,
                 version=rev,
                 files=selected,
+                guide=guides.fingerprint(root, "review"),
             )
             tickets.attach(b, ticket, r, rev)
             commit(root, b, ds)

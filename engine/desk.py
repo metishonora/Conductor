@@ -5,7 +5,17 @@ from __future__ import annotations
 import threading
 from contextlib import ExitStack
 
-from . import agents, coordinator, dashboard, drafts, planning, records, runner, tickets
+from . import (
+    agents,
+    coordinator,
+    dashboard,
+    drafts,
+    guides,
+    planning,
+    records,
+    runner,
+    tickets,
+)
 from .common import (
     Problem,
     atomic,
@@ -270,6 +280,10 @@ class Desk:
                 workspace=digest([b["project"], b["created"]])[:16],
                 stopping=[r["id"] for r in runner.active(b) if stop_file(self.root, r["id"]).exists()],
             )
+            try:
+                model["guides"] = guides.summary(self.root)
+            except (Problem, OSError) as exc:
+                model["errors"].append(str(exc) if isinstance(exc, Problem) else "지침 파일을 확인하세요.")
             if self.warning:
                 model["errors"].append(self.warning)
             return model
@@ -280,6 +294,17 @@ class Desk:
             msg = planning.message(b, body["proposal"]) if body.get("proposal") is not None else None
             allowed = planning.scope(b, msg["tasks"]) if msg else None
         return planning.catalog(self.root, allowed)
+
+    def guides(self, body):
+        require(body == {}, "요청 형식을 확인하세요.")
+        with records.transaction(self.root):
+            rows = guides.listing(self.root)
+        for row in rows:
+            if row["key"] == "coordinator":
+                row["fixed"] = coordinator.POLICY.strip()
+            else:
+                row["fixed"] = "" if row["key"] == guides.COMMON else agents.fixed(row["key"])
+        return {"limit": guides.LIMIT, "guides": rows}
 
     def compare(self, body):
         require(isinstance(body, dict) and set(body) == {"run"}, "비교할 실행 번호를 확인하세요.")
@@ -332,6 +357,8 @@ class Desk:
             )
             settings.persist(body.get("roles"))
             return "역할별 기본값을 저장했어요."
+        if action == "guide":
+            return guides.save(root, body.get("role"), body.get("text"), body.get("version"))
         if action == "resumeQueue":
             require(d["paused"], "이미 실행 중인 대기열입니다.")
             d["paused"] = False
@@ -423,6 +450,14 @@ class Desk:
             require(len(tasks) == 1, "지적별 수정 대상 한 개를 지정하세요.")
             prompt = request_fix(root, b, tasks[0], body["fix"])
             instruction = label(prompt + ("\n" + instruction if instruction else ""), "수정 지시")
+        briefs = body.get("briefs") or {}
+        require(
+            isinstance(briefs, dict)
+            and set(briefs) <= set(ids)
+            and not (briefs and (instruction or body.get("fix"))),
+            "스레드별 지시의 대상을 확인하세요.",
+        )
+        briefs = {k: label(v, "스레드 지시") for k, v in briefs.items()}
         settings = Settings(root)
         for t in tasks:
             state = records.status(root, b, ds, t)
@@ -452,11 +487,13 @@ class Desk:
                 task=t["id"],
                 feature=t["feature"],
                 modules=[t["module"]],
-                instruction=instruction,
+                instruction=briefs.get(t["id"], instruction),
                 fresh=fresh,
                 fix=body.get("fix"),
             )
-        coordinator.append(d, "user", instruction or "선택한 작업 실행", ids, command=True)
+        coordinator.append(
+            d, "user", instruction or "선택한 작업 실행", ids, command=True, briefs=briefs
+        )
         coordinator.append(
             d, "system", ", ".join(t["module"] for t in tasks) + " 작업을 대기열에 추가했어요.", ids
         )
@@ -484,6 +521,12 @@ class Desk:
             self.wake.wait(0.75)
             self.wake.clear()
 
+    def models(self):
+        try:
+            return Settings(self.root).models
+        except Problem:
+            return {}  # The run itself reports broken settings.
+
     def pick(self):
         with records.transaction(self.root) as (b, _):
             if self.closing.is_set() or tickets.book(b)["paused"]:
@@ -495,8 +538,20 @@ class Desk:
             if len(active) + len(starting) >= 2:
                 return None
             used = {m for r in active + starting for m in r["modules"]}
+            limits = {k: v.get("parallel", 2) for k, v in self.models().items()}
+            busy = [r["requested"]["alias"] for r in active + starting]
+            busy += [
+                m["requested"]["alias"]
+                for m in tickets.book(b)["messages"]
+                if m["state"] == "running" and m.get("requested")
+            ]
             for j in tickets.waiting(b):
-                if j["id"] not in self.claims and used.isdisjoint(j["modules"]):
+                alias = j["requested"]["alias"]
+                if (
+                    j["id"] not in self.claims
+                    and used.isdisjoint(j["modules"])
+                    and busy.count(alias) < limits.get(alias, 2)
+                ):
                     self.claims[j["id"]] = j
                     return j
         return None
@@ -597,6 +652,7 @@ class Desk:
             records.save(self.root, b)
             try:
                 packet = coordinator.context(self.root, b, ds, msg)
+                guide = guides.compose(self.root, "coordinator")
                 settings = Settings(self.root)
                 profile = settings.resolve("coordinator", overrides=overrides(msg["requested"]))
                 require(profile == msg["requested"], "모델 설정이 바뀌었습니다. 다시 요청하세요.")
@@ -605,7 +661,7 @@ class Desk:
                 records.save(self.root, b)
                 return True
         try:
-            reply = coordinator.respond(self.root, settings, mode, msg, packet, self.live)
+            reply = coordinator.respond(self.root, settings, mode, msg, packet, self.live, guide)
             change = {
                 "text": reply["reply"],
                 "state": "done",
@@ -615,7 +671,7 @@ class Desk:
                     and reply["reply"].rstrip().endswith(("?", "？", "알려주세요."))
                 ),
                 "proposal": {
-                    k: reply[k] for k in ("action", "tasks", "plan") if reply.get(k) is not None
+                    k: reply[k] for k in ("action", "tasks", "plan", "briefs") if reply.get(k) is not None
                 }
                 if reply["action"] != "none"
                 else None,

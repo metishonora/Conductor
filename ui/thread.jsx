@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   useApp,
   Button,
@@ -9,41 +8,40 @@ import {
   ids,
   jobOf,
   covers,
-  freshReviews,
   reviewing,
   featureOf,
   repeated,
   time,
   day,
   modelName,
+  withModel,
   labels,
+  roles,
   ProfilePicker,
 } from './common.jsx';
 import { Turn } from './turn.jsx';
 import { Composer } from './coordinator.jsx';
 
-const word = (r) =>
+export const word = (r) =>
   r.state === 'done'
-    ? { passed: '에이전트가 검증 통과로 보고', failed: '검증 실패', unverified: '검증 전' }[
-        r.verification
-      ]
+    ? { passed: '검증 통과 보고', failed: '검증 실패', unverified: '끝남, 검증 전' }[r.verification]
     : {
         running: '실행 중',
-        stopped: '중지',
+        stopped: '멈춤',
         failed: '실패',
         interrupted: '중단',
         blocked: '보류',
         unreadable: '기록 오류',
       }[r.state];
-function Run({ r }) {
-  const { open, interactive } = useApp();
+const said = (v) => v && v !== '없음' && v;
+
+function Details({ r }) {
+  const { d } = useApp();
   const rep = r.report;
+  const now = d.guides?.[r.role];
   const facts = [
-    ['지시', r.instruction],
     ['검증 근거', rep?.evidence],
-    ['남은 일', rep?.remaining !== '없음' && rep?.remaining],
-    ['시도한 방법', rep?.attempts !== '없음' && rep?.attempts],
-    ['오류', r.error],
+    ['시도한 방법', said(rep?.attempts)],
     ['바뀐 파일', r.changed?.join(', ')],
     ['제외한 파일', r.extras?.join(', ')],
     ['백업', r.backup && 'results/' + r.id + '/before/'],
@@ -56,17 +54,13 @@ function Run({ r }) {
       !r.manual && modelName(r.requested) + ', ' + (labels[r.requested.effort] || r.requested.effort),
     ],
     ['CLI가 보고한 모델', r.observed?.model],
-    ['세션', r.manual ? '직접 수정' : r.resumed ? '이전 대화에서 이어짐' : '새 대화'],
+    ['지침', r.guide && now && (r.guide === now ? '지금 지침과 같음' : '이 실행 뒤에 지침이 바뀜')],
+    ['세션', r.role !== 'review' && !r.manual && (r.resumed ? '이전 대화에서 이어짐' : '새 대화')],
     ['실행 번호', r.id],
   ].filter((x) => x[1]);
   return (
-    <details className="run">
-      <summary>
-        <time title={day(r.started)}>{time(r.started)}</time>
-        <span>{rep?.summary || r.instruction || r.error || '실행'}</span>
-        <em>{word(r)}</em>
-        <ChevronRight size={15} aria-hidden="true" />
-      </summary>
+    <details className="more">
+      <summary>자세히</summary>
       <dl>
         {facts.map(([k, v]) => (
           <React.Fragment key={k}>
@@ -75,14 +69,74 @@ function Run({ r }) {
           </React.Fragment>
         ))}
       </dl>
-      {interactive && r.draft?.state === 'available' && (
-        <Button onClick={() => open('draft', { run: r.id, id: r.task })}>바뀐 부분 보기</Button>
-      )}
     </details>
   );
 }
+/** One round trip: what the thread was told, and what it reported back. */
+function Exchange({ r, t, first }) {
+  const { d, open, interactive } = useApp();
+  const rep = r.report;
+  const bad = ['failed', 'interrupted', 'unreadable'].includes(r.state) || r.verification === 'failed';
+  if (r.role === 'review')
+    return (
+      <div className="report">
+        <p className="who">
+          코드 리뷰, {withModel(r.requested)} <time title={day(r.started)}>{time(r.started)}</time>
+        </p>
+        <p className={r.error ? 'bad' : ''}>
+          {r.state === 'running'
+            ? '새 세션에서 코드를 읽고 있어요.'
+            : r.error ||
+              (rep?.findings.length ? '지적 ' + rep.findings.length + '건. ' : '지적 없음. ') +
+                rep?.summary}
+        </p>
+        <Details r={r} />
+      </div>
+    );
+  const order = d.messages?.find((m) => m.briefs?.[t.id] && m.briefs[t.id] === r.instruction);
+  const fix = /^R\d+의 지적/.test(r.instruction || '');
+  return (
+    <>
+      <div className="mine">
+        <span className="to">{order || (first && !r.instruction) ? '코디네이터' : '나'}</span>
+        <p>
+          {r.manual
+            ? '직접 고친 내용을 확정했어요.'
+            : fix
+              ? r.instruction.split('\n').slice(1).join('\n')
+              : r.instruction || (first ? t.goal : '다시 실행')}
+        </p>
+      </div>
+      {!r.manual && (
+        <div className="report">
+          <p className="who">
+            {roles[r.role]}, {withModel(r.requested)}{' '}
+            <time title={day(r.started)}>{time(r.started)}</time>
+          </p>
+          {r.state === 'running' ? (
+            <p className="quiet working">
+              <span className="turning" aria-hidden="true" /> 실행하고 있어요.
+            </p>
+          ) : (
+            <>
+              <p className={bad ? 'bad' : ''}>
+                {rep?.summary || r.error || word(r)}
+                {rep && <span className="quiet"> ({word(r)})</span>}
+              </p>
+              {said(rep?.remaining) && <p>남은 일: {rep.remaining}</p>}
+              {interactive && r.draft?.state === 'available' && (
+                <Button onClick={() => open('draft', { run: r.id, id: r.task })}>바뀐 부분 보기</Button>
+              )}
+              <Details r={r} />
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 export function Thread({ t }) {
-  const { d, mine, send, run, busy, online, open, interactive } = useApp();
+  const { d, mine, send, run, busy, online, open, interactive, go } = useApp();
   const [text, setText] = useState('');
   const [profile, choose] = useState({});
   const state = current(d, t);
@@ -95,7 +149,12 @@ export function Thread({ t }) {
   const running = t.history[0]?.state === 'running' && t.history[0];
   const job = jobOf(d, t);
   const decisions = d.decisions.filter((x) => t.decisions.includes(x.id));
-  const review = freshReviews(d).find((r) => covers(r, t));
+  const talk = [...t.history, ...d.reviews.filter((r) => covers(r, t))].sort((a, b) =>
+    a.started < b.started ? -1 : 1,
+  );
+  const scroll = useRef(null);
+  const tail = talk.at(-1);
+  const settled = useRef(false);
   const own = mine.filter((x) => x.t.id === t.id);
   const stopping = running && d.stopping?.includes(running.id);
   const start = async () => {
@@ -105,65 +164,35 @@ export function Thread({ t }) {
       renew(false);
     }
   };
-  const status = running
-    ? time(running.started) + '부터 실행하고 있어요.'
-    : job
-      ? '앞 작업이 끝나면 시작해요.'
-      : state === 'done'
-        ? review?.state === 'running'
-          ? '끝났고, 다른 세션이 리뷰하고 있어요.'
-          : t.history[0]?.verification === 'passed'
-            ? '끝났어요. 에이전트가 검증을 통과했다고 보고했어요.'
-            : '끝났어요. 아직 검증하지 않았어요.'
-        : state === 'ready'
-          ? '아직 시작하지 않았어요.'
-          : state === 'stopped'
-            ? '멈춰 두었어요.'
-            : '';
+  useEffect(() => {
+    // Open at the latest exchange; afterwards follow only when something new is said.
+    if (settled.current || talk.length > 1) scroll.current.scrollTop = scroll.current.scrollHeight;
+    settled.current = true;
+  }, [tail?.id, tail?.state]);
   return (
     <>
-      <div className="scroll" key={t.id}>
+      <div className="scroll" ref={scroll}>
         <div className="column thread">
+          <p className="crumb">
+            <button className="link" onClick={() => go('')}>
+              코디네이터
+            </button>
+            가 맡긴 스레드
+          </p>
           <h1>{t.module}</h1>
           <p className="goal">{t.goal}</p>
-          {repeated(d, t) && <p className="quiet">{featureOf(d, t)}</p>}
-          {status && (
-            <p className="status">
-              {status}
-              {interactive && running && (
-                <Button
-                  disabled={busy || stopping}
-                  onClick={() => send({ action: 'stop', run: running.id })}
-                >
-                  {stopping ? '멈추는 중' : '멈추기'}
-                </Button>
+          <details className="more">
+            <summary>
+              전달되는 내용: 파일 {t.files.length + t.context.length}개, 결정 {decisions.length}건
+              {interactive && ', ' + roles[t.role] + ' 지침'}
+            </summary>
+            <dl>
+              {repeated(d, t) && (
+                <>
+                  <dt>기능</dt>
+                  <dd>{featureOf(d, t)}</dd>
+                </>
               )}
-              {interactive && job && (
-                <Button disabled={busy} onClick={() => send({ action: 'cancel', job: job.id })}>
-                  취소
-                </Button>
-              )}
-            </p>
-          )}
-          {t.problem && <p className="bad">{t.problem}</p>}
-          {interactive
-            ? own.map((x) => <Turn key={x.key} turn={x} />)
-            : own.map((x) => (
-                <p key={x.key} className="held">
-                  {x.label}. {x.f?.issue || t.question || t.history[0]?.report?.evidence}
-                </p>
-              ))}
-          {t.history.length > 0 && (
-            <section>
-              <h2>지금까지 한 일</h2>
-              {t.history.map((r) => (
-                <Run r={r} key={r.id} />
-              ))}
-            </section>
-          )}
-          <section>
-            <h2>이 작업에 전달되는 내용</h2>
-            <dl className="brief">
               {decisions.map((x) => (
                 <React.Fragment key={x.id}>
                   <dt>결정</dt>
@@ -185,20 +214,51 @@ export function Thread({ t }) {
                 {t.context.length > 0 && <small>참고: {t.context.join(', ')}</small>}
               </dd>
             </dl>
-            {interactive && (
-              <div className="acts">
-                <Button onClick={() => open('decide', { ids: [t.id] })}>결정 추가</Button>
-                {t.role === 'implementation' && !t.missing?.length && (
-                  <Button
-                    disabled={busy || reviewing(d, t)}
-                    onClick={() => send({ action: 'review', tasks: ids([t]), stamps: stamp([t]) })}
-                  >
-                    리뷰 받기
+          </details>
+          {interactive && (
+            <div className="acts">
+              <Button onClick={() => open('decide', { ids: [t.id] })}>결정 전달</Button>
+              {t.role === 'implementation' && !t.missing?.length && (
+                <Button
+                  disabled={busy || reviewing(d, t)}
+                  onClick={() => send({ action: 'review', tasks: ids([t]), stamps: stamp([t]) })}
+                >
+                  리뷰 받기
+                </Button>
+              )}
+            </div>
+          )}
+          {t.problem && <p className="bad">{t.problem}</p>}
+          {talk.map((r) => (
+            <Exchange key={r.id} r={r} t={t} first={r === t.history.at(-1)} />
+          ))}
+          {interactive && (running || job) && (
+            <div className="acts">
+              {running ? (
+                <Button
+                  disabled={busy || stopping}
+                  onClick={() => send({ action: 'stop', run: running.id })}
+                >
+                  {stopping ? '멈추는 중' : '멈추기'}
+                </Button>
+              ) : (
+                <>
+                  <span className="quiet">다른 스레드가 끝나면 시작해요.</span>
+                  <Button disabled={busy} onClick={() => send({ action: 'cancel', job: job.id })}>
+                    취소
                   </Button>
-                )}
-              </div>
-            )}
-          </section>
+                </>
+              )}
+            </div>
+          )}
+          {!talk.length && state === 'ready' && <p className="quiet notYet">아직 시작하지 않았어요.</p>}
+          {interactive
+            ? own.map((x) => <Turn key={x.key} turn={x} />)
+            : own.map((x) => (
+                <p key={x.key} className="held">
+                  {x.label}. {x.f?.issue || t.question || t.history[0]?.report?.evidence}
+                </p>
+              ))}
         </div>
       </div>
       {interactive && canRun(d, t) && (

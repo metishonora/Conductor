@@ -92,6 +92,7 @@ def public_run(root, row, model):
             "stage_retained",
             "extras",
             "session_notice",
+            "guide",
             "recovered",
         )
     }

@@ -49,6 +49,9 @@ export const freshReviews = (d) =>
       ) === i,
   );
 
+export const reviewOf = (d, t) =>
+  freshReviews(d).find((r) => covers(r, t)) || d.reviews.find((r) => covers(r, t));
+
 const asks = {
   question: [0, '답변 필요'],
   draft: [1, '변경본 확인'],
@@ -225,3 +228,30 @@ export function ConfirmButtons({ submit, disabled = false, title = '확인', kin
     </>
   );
 }
+
+export const groups = ['내 차례', '진행 중', '시작 전', '멈춤', '끝남'];
+/** Where a thread stands, in the words every screen uses. */
+export function standing(d, t, mine) {
+  const s = current(d, t),
+    own = mine.filter((x) => x.t.id === t.id);
+  const group = own.length
+    ? 0
+    : s === 'running' || s === 'queued' || (s === 'done' && reviewing(d, t))
+      ? 1
+      : s === 'done'
+        ? 4
+        : s === 'stopped'
+          ? 3
+          : 2;
+  const note = own.length
+    ? own[0].kind === 'finding'
+      ? '지적 ' + own.length + '건'
+      : own[0].label
+    : s === 'queued'
+      ? '차례 기다림'
+      : group === 1 && s === 'done'
+        ? '리뷰 중'
+        : '';
+  return { t, group, note, fault: own.length > 0 && faults.includes(own[0].kind) };
+}
+export const withModel = (v) => modelName(v) + (v ? ' ' + (labels[v.effort] || v.effort) : '');

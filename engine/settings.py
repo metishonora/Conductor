@@ -87,11 +87,13 @@ class Settings:
             tag(alias)
             require(
                 isinstance(profile, dict)
-                and set(profile) == {"id", "efforts", "driver"}
+                and set(profile) - {"parallel"} == {"id", "efforts", "driver"}
+                and type(profile.get("parallel", 2)) is int
+                and 1 <= profile.get("parallel", 2) <= 2
                 and profile.get("driver") in ("codex", "claude", "antigravity")
                 and isinstance(profile["efforts"], list)
                 and isinstance(profile["id"], str),
-                "모델 설정의 driver, id, efforts를 확인하세요.",
+                "모델 설정의 driver, id, efforts, parallel(1~2)을 확인하세요.",
             )
             for value in profile["efforts"]:
                 tag(value)
@@ -129,6 +131,7 @@ class Settings:
                     "driver": item["driver"],
                     "model": item["id"],
                     "efforts": item["efforts"],
+                    "parallel": item.get("parallel", 2),
                 }
             )
         roles = {}
