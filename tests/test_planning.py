@@ -27,6 +27,39 @@ class PlanTests(Workspace):
         self.assertTrue(self.desk.talk())
         return self.desk.state()["messages"][-1]
 
+    def test_live_proposal_repairs_catalog_paths_only(self):
+        packet = {"catalog": planning.catalog(self.root), "tasks": []}
+        tasks = [
+            dict(SAMPLE["tasks"][0], module="SignalRx", files=[r".\work\SignalRx\SignalRx.c"]),
+            dict(SAMPLE["tasks"][0], module="LightCtrl", files=["./LightCtrl.c"]),
+        ]
+        plan = dict(SAMPLE, tasks=tasks)
+        reply = {"action": "plan", "reply": "등록 제안", "tasks": [], "plan": plan}
+        fixed = coordinator.validate(reply, packet)["plan"]
+        self.assertEqual([t["files"] for t in fixed["tasks"]], [["SignalRx.c"], ["LightCtrl.c"]])
+        with self.assertRaises(Problem):
+            planning.validate(plan)
+        self.submit("plan", plan=fixed, confirmed=True)
+        self.assertEqual([self.state(k)["state"] for k in ("T06", "T07")], ["ready", "ready"])
+        self.assertFalse(tickets.waiting(self.load()))
+
+    def test_proposal_reference_paths_and_rejections(self):
+        names = ["Lamp.c", "include/Data.h"]
+        catalog = {"modules": {"CabinLamp": names}}
+        task = dict(SAMPLE["tasks"][0], context=[r"include\Data.h"])
+        plan = dict(SAMPLE, tasks=[task])
+        fixed = planning.validate(plan, catalog=catalog)
+        self.assertEqual(fixed["tasks"][0]["context"], ["include/Data.h"])
+        for path in (r"..\Lamp.c", "/Lamp.c", r"C:\Lamp.c", r"\\host\Lamp.c", "*.c",
+                     "./missing.c", "./Lamp.c", "work/CabinLamp/../Lamp.c"):
+            with self.subTest(path=path), self.assertRaises(Problem):
+                task["context"] = [path]
+                planning.validate(plan, catalog=catalog)
+        names.append("CabinLamp/Lamp.c")
+        task["context"] = ["CabinLamp/Lamp.c"]
+        with self.assertRaises(Problem):
+            planning.validate(plan, catalog=catalog)
+
     def test_propose_edit_register_only_and_replay(self):
         b = self.load()
         msg = self.chat("SignalRx와 LightCtrl 타임아웃 점검 작업을 등록해줘")

@@ -23,6 +23,8 @@ POLICY = """Conductor의 읽기 전용 코디네이터다. 보이는 범위의 �
 새 작업을 나누거나 등록하라는 명시적 요청이면 plan으로 제안한다. tasks는 빈 배열, plan은 기능 이름과 작업 목록으로 채운다.
 작업마다 모듈명, 목표, 완료 조건, 대상 파일, 근거와 필요 시 질문을 적는다. ID는 만들지 않는다.
 catalog에는 모듈과 파일 이름만 있다. 등록된 파일명 또는 사용자가 명시한 파일을 쓰고 파일 내용은 추측하지 않는다.
+files와 context에는 해당 모듈의 catalog 상대 경로를 그대로 쓴다. 예: SignalRx.c, include/Data.h.
+드라이브, work/, 모듈명 접두사, ./, 역슬래시, 와일드카드는 쓰지 않는다. 참조 파일이 없으면 context는 []다.
 scoped가 참이면 선택한 모듈만 쓴다. 역할은 analysis, implementation, summary 중 하나, 단계는 1 사양, 2 질의, 3 PUML, 4 TOML, 5 구현, 6 리뷰, 7 SIL, 8 실보드다.
 사양의 미확정 사항은 question에 적고, 대상을 정할 수 없으면 none으로 되묻는다. plan 외에는 plan 값을 null로 둔다.
 기존 실행 또는 리뷰 대상은 전달된 작업 번호만 쓴다. 같은 모듈에 여러 기능이 있고 대상이 불분명하면 기능·작업 번호로 되묻는다. 답변 대기, 이미 실행 중이거나 대기열에 있는 작업을 다시 제안하지 않는다.
@@ -133,7 +135,7 @@ def validate(reply, packet):
             ids == [] and packet.get("catalog") is not None, "작업 등록 의도를 확인한 뒤 제안하세요."
         )
         allowed = {t["module"] for t in packet["tasks"]} if packet.get("scoped") else None
-        reply["plan"] = planning.validate(reply.get("plan"), allowed)
+        reply["plan"] = planning.validate(reply.get("plan"), allowed, catalog=packet["catalog"])
         return reply
     require(reply.get("plan") is None, "실행과 등록은 따로 요청하세요.")
     require(

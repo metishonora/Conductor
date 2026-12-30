@@ -137,7 +137,32 @@ def catalog(root, allowed=None):
     return {"modules": result, "truncated": truncated}
 
 
-def validate(plan, allowed=None):
+def proposal_path(value, module, catalog):
+    """Repair model formatting only when the catalog confirms the target."""
+    label(value, "파일명", 300)
+    path = value.replace("\\", "/")
+    if path.startswith("./"):
+        path = path[2:]
+    try:
+        relative(path)
+    except Problem:
+        raise Problem("제안에 잘못된 파일 경로가 있어요. 모듈별 파일 목록에서 다시 선택해 달라고 요청하세요.") from None
+
+    names = catalog.get("modules", {}).get(module, [])
+    candidates = [path]
+    for prefix in (module + "/", "work/" + module + "/"):
+        if path.startswith(prefix):
+            candidates.append(path[len(prefix):])
+    matches = [item for item in candidates if item in names]
+    if len(matches) == 1:
+        return matches[0]
+    require(not matches, "같은 이름의 파일이 여러 위치에 있어요. 모듈 내 상대 경로를 지정하세요.")
+    # Explicitly requested new files still use the strict, module-relative syntax.
+    require(path == value and len(candidates) == 1, "파일 목록과 일치하지 않아요. 모듈 내 상대 경로를 지정하세요.")
+    return value
+
+
+def validate(plan, allowed=None, *, catalog=None):
     require(
         isinstance(plan, dict)
         and set(plan) == {"title", "tasks"}
@@ -151,6 +176,12 @@ def validate(plan, allowed=None):
             isinstance(raw, dict) and set(raw) <= TASK_FIELDS,
             "작업 형식을 확인하세요. 번호는 등록할 때 부여됩니다.",
         )
+        if catalog is not None:
+            raw = dict(raw)
+            module = tag(raw.get("module"))
+            for key in ("files", "context"):
+                if isinstance(raw.get(key), list):
+                    raw[key] = [proposal_path(p, module, catalog) for p in raw[key]]
         task = records.normalize(dict(raw, id="T00"), "F00")
         require(
             allowed is None or task["module"] in allowed,
