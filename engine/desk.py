@@ -12,6 +12,7 @@ from . import (
     dashboard,
     drafts,
     guides,
+    pdf,
     planning,
     records,
     runner,
@@ -160,6 +161,7 @@ class Desk:
         self.threads = []
         self.stack = ExitStack()
         self.warning = ""
+        self.reader = pdf.Reader()
 
     def start(self):
         try:
@@ -312,13 +314,33 @@ class Desk:
                 row["fixed"] = agents.fixed(row["key"]) if row["key"] in ROLES else ""
         return {"limit": guides.LIMIT, "guides": rows}
 
-    def spec(self, body):
-        require(isinstance(body, dict) and set(body) == {"area"}, "코디네이터를 확인하세요.")
+    def spec_area(self, body, extra=()):
+        require(
+            isinstance(body, dict) and set(body) == {"area", *extra}, "코디네이터를 확인하세요."
+        )
         with records.transaction(self.root) as (b, _):
             area = areas.check(b, body["area"])
         require(area, "코디네이터를 확인하세요.")
-        command = Settings(self.root).spec if b["mode"] == "cli" else None
-        place, data = specs.build(self.root, b, area, command)
+        return b, area, Settings(self.root).pdf if b["mode"] == "cli" else None
+
+    def page(self, body):
+        b, area, tool = self.spec_area(body, ("side", "page"))
+        require(tool, "연습 모드에서는 PDF를 읽지 않아요.")
+        side, number = body["side"], body["page"]
+        require(
+            side in ("old", "new") and type(number) is int and 1 <= number <= 5000,
+            "쪽 번호를 확인하세요.",
+        )
+        place = specs.locate(self.root, b, area)
+        file = place and place[side]
+        require(file and file.suffix.lower() == ".pdf", "원본 쪽은 PDF에서만 볼 수 있어요.")
+        return {"image": pdf.picture(tool, file, number)}
+
+    def spec(self, body):
+        b, area, tool = self.spec_area(body)
+        place, data, progress = specs.build(self.root, b, area, tool, self.reader)
+        if progress:
+            return {"reading": progress}
         with records.transaction(self.root) as (b, _):
             return specs.view(b, area, place, data)
 

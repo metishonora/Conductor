@@ -49,6 +49,7 @@ FILES = (
     "engine/guides.py",
     "engine/areas.py",
     "engine/specs.py",
+    "engine/pdf.py",
     "engine/publication.py",
     "engine/planning.py",
     "engine/tickets.py",

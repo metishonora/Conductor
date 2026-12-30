@@ -1414,8 +1414,6 @@ nav .home .note {
 }
 .changes del {
   background: var(--red-wash);
-  text-decoration: line-through;
-  text-decoration-color: #b3261e80;
 }
 .changes ins {
   background: #e6f4ea;
@@ -1460,4 +1458,56 @@ nav .home .note {
 
 .crumb .link + .link {
   margin-left: 10px;
+}
+
+.doubt {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--red-wash);
+  font-size: 14px;
+}
+.struck {
+  padding: 4px 12px;
+  background: var(--red-wash);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.sheetLink {
+  font-size: 14px;
+  font-weight: 450;
+  margin-top: 8px;
+}
+.sheets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.sheets.wide {
+  grid-template-columns: 1fr;
+}
+.sheets button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.sheets.wide button {
+  cursor: zoom-out;
+}
+.sheets figure {
+  margin: 0;
+  min-width: 0;
+}
+.sheets figcaption {
+  font-size: 13px;
+  color: var(--soft);
+  margin-bottom: 4px;
+}
+.sheets img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
 }

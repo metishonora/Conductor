@@ -1,7 +1,7 @@
 """Find what changed between two versions of a specification. No model is involved.
 
 Documents sit in the workspace's specs folder, named like "Charge 4.1.5.pdf". A local tool turns a
-PDF into text with a form feed between pages. The same document always gives the same list.
+PDF into text, and struck out words into ~~words~~. The same document always gives the same list.
 """
 
 from __future__ import annotations
@@ -10,10 +10,6 @@ import bisect
 import difflib
 import hashlib
 import re
-import shutil
-import subprocess
-import tempfile
-import threading
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -21,8 +17,7 @@ from pathlib import Path
 from . import areas
 from .common import Problem, atomic, decode, digest, encode, read_text, require
 
-FORMAT = 1  # Raise when the comparison below changes, so that stored results are rebuilt.
-TIMEOUT = 180
+FORMAT = 2  # Raise when the comparison below changes, so that stored results are rebuilt.
 SIZE = 200 * 1024 * 1024
 SIDE = 6000
 EDGE = 3
@@ -31,7 +26,18 @@ BUDGET = 24000
 NAME = re.compile(r"^(.*?)[\s_-]*[vV]?(\d+(?:\.\d+)+)\.(pdf|txt|md)$", re.IGNORECASE)
 HEADING = re.compile(r"^(?:\d+(?:\.\d+)+\.?|\d+\.|제\s*\d+\s*장|[A-Z](?:\.\d+)+)\s+[^\W\d_].{0,90}$")
 CITED = re.compile(r"변경\s*((?:\d+\s*,\s*)*\d+)")
-LOCK = threading.Lock()
+
+
+STRUCK = re.compile(r"~~.*?~~")
+
+
+def live(value):
+    """The wording that still counts. A strikethrough deletes a requirement."""
+    return re.sub(r"\s+", "", STRUCK.sub("", value))
+
+
+def is_heading(line):
+    return HEADING.match(line.replace("~~", ""))
 
 
 def folder(root):
@@ -81,52 +87,6 @@ def fingerprint(file):
     info = file.stat()
     require(info.st_size <= SIZE, f"{file.name} 파일이 너무 큽니다.")
     return _hash(str(file), info.st_size, info.st_mtime_ns)
-
-
-def convert(file, command):
-    """Run the configured tool without a shell. Its messages may quote the document, so drop them."""
-    exe = command[0]
-    if not Path(exe).is_absolute():
-        exe = shutil.which(exe)
-    require(
-        exe and Path(exe).is_absolute() and Path(exe).is_file(),
-        f"{command[0]} 명령을 찾지 못했습니다. config.toml의 [spec] command를 확인하세요.",
-    )
-    require(
-        Path(exe).suffix.lower() not in {".bat", ".cmd", ".ps1"},
-        "[spec] command에는 셸 래퍼 대신 실행 파일을 지정하세요.",
-    )
-    with tempfile.TemporaryDirectory(prefix="conductor-spec-") as tmp:
-        try:
-            done = subprocess.run(
-                [exe] + [part.replace("{pdf}", str(file)) for part in command[1:]],
-                cwd=tmp,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=TIMEOUT,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise Problem(f"{file.name}을 읽는 데 너무 오래 걸립니다.") from exc
-        except OSError as exc:
-            raise Problem(f"{command[0]} 명령을 실행하지 못했습니다.") from exc
-    require(done.returncode == 0, f"{file.name}을 읽지 못했습니다. {command[0]} 종료 코드 {done.returncode}")
-    return done.stdout.decode("utf-8-sig", errors="replace")
-
-
-def text(root, file, command):
-    if file.suffix.lower() != ".pdf":
-        return read_text(file)
-    saved = folder(root) / ".cache" / (digest([fingerprint(file), command])[:24] + ".txt")
-    if not saved.is_file():
-        require(
-            command,
-            f"연습 모드에서는 PDF를 읽지 않아요. {file.stem}.txt를 함께 넣어 주세요.",
-        )
-        atomic(saved, convert(file, command))
-    # Universal newlines would keep form feeds, which separate the pages.
-    return read_text(saved)
 
 
 def pages(raw):
@@ -210,20 +170,24 @@ def edits(a, b):
     return result
 
 
+def squeeze(value):
+    return re.sub(r"\s+", "", value)
+
+
 def compare(old, new):
     a, before, _ = lines(old)
     b, after, blank = lines(new)
     keys = [[re.sub(r"\s+", "", x) for x, _ in side] for side in (a, b)]
     blocks = []
     for a1, a2, b1, b2 in edits(*keys):
-        starts = [HEADING.match(rows[at][0]) for rows, at, end in ((a, a1, a2), (b, b1, b2)) if at < end]
+        starts = [is_heading(rows[at][0]) for rows, at, end in ((a, a1, a2), (b, b1, b2)) if at < end]
         # A few unchanged lines between two edits belong to the same change, such as table cells.
         if (
             blocks
             and a1 - blocks[-1][1] <= GAP
             and b1 - blocks[-1][3] <= GAP
             and not any(starts)
-            and not any(HEADING.match(x) for x, _ in b[blocks[-1][3] : b1])
+            and not any(is_heading(x) for x, _ in b[blocks[-1][3] : b1])
         ):
             blocks[-1][1], blocks[-1][3] = a2, b2
         elif a1 < a2 and b1 < b2:
@@ -231,20 +195,29 @@ def compare(old, new):
         else:
             # A run of new or deleted sections is one change per section.
             rows, first, last = (b, b1, b2) if b1 < b2 else (a, a1, a2)
-            cuts = [first] + [i for i in range(first + 1, last) if HEADING.match(rows[i][0])] + [last]
+            cuts = [first] + [i for i in range(first + 1, last) if is_heading(rows[i][0])] + [last]
             for x, y in zip(cuts, cuts[1:]):
                 blocks.append([a1, a1, x, y] if b1 < b2 else [x, y, b1, b1])
     items = []
     for a1, a2, b1, b2 in blocks:
         was, now = [x for x, _ in a[a1:a2]], [x for x, _ in b[b1:b2]]
-        if re.sub(r"\s+", "", "".join(was)) == re.sub(r"\s+", "", "".join(now)):
-            continue  # Only the line breaks moved.
+        before_text, now_text = "\n".join(was), "\n".join(now)
+        if live(before_text) == live(now_text):
+            continue  # Only line breaks moved, or words struck out earlier are gone.
+        crossed = "~~" in now_text and not live(now_text)
+        crossed = crossed or squeeze(before_text) == squeeze(now_text.replace("~~", ""))
         side, at = (b, b1) if b2 > b1 else (a, a1)
-        head = next((x for x, _ in reversed(side[: at + 1]) if HEADING.match(x)), "")
+        head = next((x for x, _ in reversed(side[: at + 1]) if is_heading(x)), "")
         items.append(
             {
                 "n": len(items) + 1,
-                "kind": "added" if not was else "removed" if not now else "changed",
+                "kind": "struck"
+                if crossed
+                else "added"
+                if not live(before_text)
+                else "removed"
+                if not now
+                else "changed",
                 "heading": head,
                 "old_page": a[a1][1] if was else None,
                 "page": b[b1][1] if now else None,
@@ -254,6 +227,31 @@ def compare(old, new):
             }
         )
     return {"items": items, "pages": [before, after], "blank": blank}
+
+
+def add_drawings(data, reading, new):
+    """Pages whose words stayed the same while the drawing changed."""
+    heads = {}
+    for line, number in lines(new)[0]:
+        if is_heading(line):
+            heads[number] = line
+    for old_page, page in reading["drawn"]:
+        near = [heads[n] for n in range(page, 0, -1) if n in heads]
+        data["items"].append(
+            {
+                "n": len(data["items"]) + 1,
+                "kind": "figure",
+                "heading": near[0] if near else "",
+                "old_page": old_page,
+                "page": page,
+                "old": "",
+                "new": "",
+                "before": "",
+            }
+        )
+    data["drawings"] = {k: reading[k] for k in ("checked", "unchecked")}
+    data["unsure"] = reading["unsure"][1]
+    return data
 
 
 def locate(root, b, area, release=None):
@@ -287,23 +285,39 @@ def result(place):
     return _load(str(place["path"]), place["path"].stat().st_mtime_ns)
 
 
-def build(root, b, area, command):
-    """Read both documents. Call this outside a record transaction, because a PDF takes seconds."""
+def build(root, b, area, tool, reader):
+    """Read both documents outside a record transaction. Returns progress while pages remain."""
     place = locate(root, b, area)
     require(place, "사양 버전을 먼저 적으세요.")
     title = areas.title(b, area)
     require(place["new"], f"작업 폴더의 specs에 {title} {place['to']}.pdf를 넣어 주세요.")
     require(place["old"], f"비교할 이전 버전의 {title} PDF를 작업 폴더의 specs에 넣어 주세요.")
-    with LOCK:
-        if not result(place):
-            raw = [text(root, place[k], command) for k in ("old", "new")]
-            for file, value in zip((place["old"], place["new"]), raw):
-                require(
-                    len(re.sub(r"\s", "", value)) >= 20,
-                    f"{file.name}에서 글자를 찾지 못했습니다. 그림으로만 된 문서인지 확인하세요.",
-                )
-            atomic(place["path"], encode(compare(*raw)) + "\n")
-    return place, result(place)
+    if result(place):
+        return place, result(place), None
+    files = [place["old"], place["new"]]
+    pdfs = [f for f in files if f.suffix.lower() == ".pdf"]
+    reading = None
+    raw = [None if f in pdfs else read_text(f) for f in files]
+    if pdfs:
+        require(
+            tool, f"연습 모드에서는 PDF를 읽지 않아요. {pdfs[0].stem}.txt를 함께 넣어 주세요."
+        )
+        progress, reading = reader.step(place["id"], tool, *files)
+        if progress:
+            return place, None, progress
+        raw = [x if y is None else y for x, y in zip(raw, reading["texts"])]
+    for file, value in zip(files, raw):
+        require(
+            len(squeeze(value)) >= 20,
+            f"{file.name}에서 글자를 찾지 못했습니다. 그림으로만 된 문서인지 확인하세요.",
+        )
+        if file in pdfs:  # What was read, so that a person can check it.
+            atomic(folder(root) / ".cache" / (file.stem + ".read.txt"), value)
+    data = compare(*raw)
+    if reading:
+        add_drawings(data, reading, raw[1])
+    atomic(place["path"], encode(data) + "\n")
+    return place, result(place), None
 
 
 def numbers(value):
@@ -374,6 +388,9 @@ def view(b, area, place, data):
         "to": place["to"],
         "pages": data["pages"],
         "blank": data["blank"],
+        "pdf": all(place[k].suffix.lower() == ".pdf" for k in ("old", "new")),
+        "drawings": data.get("drawings"),
+        "unsure": data.get("unsure", []),
         "items": [
             {**i, "tasks": owners.get(i["n"], []), "skipped": i["n"] in off} for i in data["items"]
         ],
@@ -402,6 +419,7 @@ def for_coordinator(root, b, area, request):
         "total": len(data["items"]),
         "items": items,
         "omitted": len(rows) - len(items),
+        "unsure_pages": data.get("unsure", []),
     }
 
 

@@ -1,12 +1,88 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp, Button, areaName, areaPage, specOf } from './common.jsx';
 
-const kinds = { changed: '바뀜', added: '추가', removed: '삭제' };
+const kinds = { changed: '바뀜', added: '추가', removed: '삭제', struck: '취소선으로 삭제', figure: '그림' };
 const views = { left: '남은 것', taken: '맡긴 것', skipped: '제외한 것' };
 const place = (i) =>
   i.old_page && i.page && i.old_page !== i.page
     ? '이전 ' + i.old_page + '쪽, 지금 ' + i.page + '쪽'
     : (i.page || i.old_page) + '쪽';
+
+/** The original pages, drawn on request. */
+function Pages({ area, item }) {
+  const { readLocal } = useApp();
+  const [images, set] = useState({});
+  const [wide, widen] = useState(false);
+  const sides = [
+    ['old', '이전', item.old_page],
+    ['new', '지금', item.page],
+  ].filter((x) => x[2]);
+  useEffect(() => {
+    let live = true;
+    for (const [side, , page] of sides)
+      readLocal('page', { area, side, page })
+        .then((v) => live && set((all) => ({ ...all, [side]: v })))
+        .catch((e) => live && set((all) => ({ ...all, [side]: { error: e.message } })));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <div className={wide ? 'sheets wide' : 'sheets'}>
+      {sides.map(([side, name, page]) => (
+        <figure key={side}>
+          <figcaption>
+            {name} {page}쪽
+          </figcaption>
+          {images[side]?.image ? (
+            <button
+              aria-label={name + ' ' + page + '쪽 ' + (wide ? '작게' : '크게') + ' 보기'}
+              onClick={() => widen(!wide)}
+            >
+              <img src={images[side].image} alt="" />
+            </button>
+          ) : (
+            <p className={images[side]?.error ? 'bad' : 'quiet'}>
+              {images[side]?.error || '쪽을 그리고 있어요.'}
+            </p>
+          )}
+        </figure>
+      ))}
+    </div>
+  );
+}
+/** Text that keeps its strikethrough. */
+const Marked = ({ text }) =>
+  text
+    .split(/~~(.*?)~~/s)
+    .map((part, i) => (i % 2 ? <s key={i}>{part}</s> : part));
+
+/** What the comparison could not settle by itself. */
+function Doubts({ data }) {
+  const rest = data.drawings?.unchecked || [];
+  return (
+    <>
+      {data.unsure.length > 0 && (
+        <p className="doubt">
+          취소선을 확실히 읽지 못한 쪽이 있어요. 원본에서 확인하세요: {ranges(data.unsure)}쪽
+        </p>
+      )}
+      {rest.length > 0 && (
+        <p className="quiet">글자가 바뀐 쪽의 그림은 비교하지 않았어요: {ranges(rest)}쪽</p>
+      )}
+    </>
+  );
+}
+const ranges = (list) => {
+  const out = [];
+  for (const n of list) {
+    const last = out.at(-1);
+    if (last && last[1] === n - 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  const text = out.slice(0, 12).map(([a, b]) => (a === b ? a : a + '~' + b));
+  return text.join(', ') + (out.length > 12 ? ' 등' : '');
+};
 
 /** Every difference between two documents, and who has taken it. Nothing here comes from a model. */
 export function Changes({ area }) {
@@ -14,21 +90,32 @@ export function Changes({ area }) {
   const spec = specOf(d, area);
   const [data, setData] = useState(null);
   const [problem, fail] = useState('');
-  const [reading, read] = useState(false);
+  const [reading, read] = useState(null);
   const [view, show] = useState('left');
   const [picked, pick] = useState([]);
+  const [opened, look] = useState([]);
   const name = areaName(d, area);
+  const turn = useRef(0);
   const load = async () => {
-    read(true);
+    const mine = ++turn.current;
+    read({});
     fail('');
     try {
-      setData(await readLocal('spec', { area }));
+      let v;
+      do {
+        v = await readLocal('spec', { area });
+        if (turn.current !== mine) return;
+        if (v.reading) read(v.reading);
+      } while (v.reading);
+      setData(v);
     } catch (e) {
+      if (turn.current !== mine) return;
       setData(null);
       fail(e.message);
     }
-    read(false);
+    read(null);
   };
+  useEffect(() => () => void turn.current++, []);
   // Counts change when a thread takes a change, or when a document is replaced.
   useEffect(() => {
     if (spec?.state === 'read' || spec?.state === 'unread') load();
@@ -75,7 +162,12 @@ export function Changes({ area }) {
               )}
             </div>
           )}
-          {reading && !data && <p className="quiet">두 문서를 읽고 비교하고 있어요.</p>}
+          {reading && !data && (
+            <p className="quiet" role="status">
+              <span className="turning" aria-hidden="true" /> 두 문서의 글자, 취소선, 그림을 읽고 있어요.
+              {reading.total > 0 && ' ' + reading.done + '/' + reading.total + '쪽'}
+            </p>
+          )}
           {problem && (
             <p className="bad" role="alert">
               {problem}{' '}
@@ -87,10 +179,11 @@ export function Changes({ area }) {
           {data && (
             <>
               <p className="quiet">
-                {data.pages[0]}쪽과 {data.pages[1]}쪽을 비교했어요. 글자만 비교하므로 그림 속 변경은
-                나오지 않아요.
+                {data.pages[0]}쪽과 {data.pages[1]}쪽을 비교했어요.
+                {!data.pdf && ' 그림 속 변경은 나오지 않아요.'}
                 {data.blank.length > 0 && ' 글자가 없는 쪽: ' + data.blank.slice(0, 12).join(', ') + '.'}
               </p>
+              <Doubts data={data} />
               <div className="tabs">
                 {Object.entries(views).map(([k, label]) => (
                   <button key={k} aria-pressed={k === view} onClick={() => show(k)}>
@@ -111,7 +204,7 @@ export function Changes({ area }) {
                   {view === 'left'
                     ? items.length
                       ? '남은 변경이 없어요.'
-                      : '글자가 바뀐 곳이 없어요.'
+                      : '바뀐 곳이 없어요.'
                     : '아직 없어요.'}
                 </p>
               )}
@@ -134,16 +227,44 @@ export function Changes({ area }) {
                           />
                         )}
                         <b>
-                          변경 {i.n}. {i.heading || '제목 없음'}
+                          변경 {i.n}. {i.heading ? <Marked text={i.heading} /> : '제목 없음'}
                         </b>
                       </label>
                       <span>
                         {kinds[i.kind]}, {place(i)}
                       </span>
                     </header>
-                    {i.before && <p className="near">{i.before}</p>}
-                    {i.old && <del>{i.old}</del>}
-                    {i.new && <ins>{i.new}</ins>}
+                    {i.before && (
+                      <p className="near">
+                        <Marked text={i.before} />
+                      </p>
+                    )}
+                    {i.old && i.kind !== 'struck' && (
+                      <del>
+                        <Marked text={i.old} />
+                      </del>
+                    )}
+                    {i.new &&
+                      (i.kind === 'struck' ? (
+                        <p className="struck">
+                          <Marked text={i.new} />
+                        </p>
+                      ) : (
+                        <ins>
+                          <Marked text={i.new} />
+                        </ins>
+                      ))}
+                    {i.kind === 'figure' && (
+                      <p className="near">글자는 같고 그림이 달라졌어요. 원본에서 확인하세요.</p>
+                    )}
+                    {data.pdf &&
+                      (opened.includes(i.n) ? (
+                        <Pages area={area} item={i} />
+                      ) : (
+                        <button className="link sheetLink" onClick={() => look([...opened, i.n])}>
+                          원본 쪽 보기
+                        </button>
+                      ))}
                     {i.tasks.length > 0 && (
                       <p className="takers">
                         {i.tasks.map((id) => (

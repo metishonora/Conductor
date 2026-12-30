@@ -241,7 +241,7 @@ await scene(
     await group('진행 중').waitFor({ state: 'hidden', timeout: 20000 });
     await say('DoorLock이랑 WiperCtrl 실행해줘');
     await click('2개 스레드에 맡기기');
-    await group('진행 중').getByText('차례 기다림').waitFor();
+    await group('진행 중').getByText('차례 기다림').first().waitFor();
     await click('끄기', side);
     await click('끄기', dialog);
     await p.getByRole('heading', { name: 'Conductor를 껐어요.' }).waitFor();
@@ -332,6 +332,7 @@ await scene(async ({ p, shot, root }) => {
   assert.equal(await side.locator('.tree button').count(), 2);
   await tell('Light', 'Light에만 쓰던 말');
   await lead('Body').click();
+  await side.locator('.tree button').nth(2).waitFor();
   assert.equal(await side.locator('.tree button').count(), 3);
   await (await tell('Body', '진행 상황 알려줘')).press('Enter');
   await p.locator('.theirs').getByText('DoorLock').waitFor();
@@ -406,6 +407,7 @@ await scene(async ({ p, shot }) => {
   await p.locator('.specLink').first().click();
   await p.locator('.changes li').nth(3).waitFor();
   await p.locator('.changes ins').getByText('400ms').waitFor();
+  await p.locator('.changes ins s').getByText('500ms').waitFor();
   await check('changes');
   await p.getByRole('checkbox', { name: /변경 4/ }).check();
   await click('작업 필요 없음');

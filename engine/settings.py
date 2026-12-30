@@ -24,8 +24,7 @@ from .common import (
 )
 
 
-# Prints UTF-8 text with a form feed between pages.
-PDF_TEXT = ["pdfcraft-cli", "text", "{pdf}"]
+PDF_TOOL = "pdfcraft-cli"
 
 
 def template(mode, *, zsh=False):
@@ -61,14 +60,11 @@ class Settings:
         )
         self.root = root
         spec = data.get("spec", {})
-        self.spec = spec.get("command", PDF_TEXT)
+        old = spec.get("command")  # A workspace made earlier names the tool here.
+        self.pdf = spec.get("tool", old[0] if isinstance(old, list) and old else PDF_TOOL)
         require(
-            set(spec) <= {"command"}
-            and isinstance(self.spec, list)
-            and self.spec
-            and all(isinstance(x, str) and x for x in self.spec)
-            and any("{pdf}" in x for x in self.spec[1:]),
-            "[spec] command에는 명령과 {pdf}를 배열로 적으세요.",
+            set(spec) <= {"tool", "command"} and isinstance(self.pdf, str) and self.pdf,
+            "[spec]에는 tool에 pdfcraft-cli 이름이나 실행 파일 경로만 적으세요.",
         )
         self.cli = data.get("cli", {})
         require(
