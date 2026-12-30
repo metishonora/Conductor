@@ -1,0 +1,16 @@
+{
+  "id": "F02",
+  "title": "도어 잠금 출력",
+  "tasks": [
+    {
+      "id": "T03",
+      "module": "DoorLock",
+      "role": "analysis",
+      "stage": 7,
+      "goal": "SIL 경계값 검증",
+      "accept": "세 번째 유효 프레임에서 출력값을 확인한다.",
+      "source": "예시 사양 v2.3 · p.12 · BCM-012",
+      "files": ["DoorLock.c"]
+    }
+  ]
+}

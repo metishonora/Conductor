@@ -1,0 +1,22 @@
+{
+  "id": "F01",
+  "title": "수신 타임아웃과 자동 조명",
+  "tasks": [
+    {
+      "id": "T01",
+      "module": "SignalRx",
+      "goal": "수신 타임아웃 전이 조건 확인",
+      "accept": "생성 영역은 직접 고치지 않고 경계값과 재생성 위치를 보고한다.",
+      "source": "예시 사양 v2.3 · p.18 · BCM-024",
+      "files": ["SignalRx.c"]
+    },
+    {
+      "id": "T02",
+      "module": "LightCtrl",
+      "goal": "신호 만료 시 자동 조명 해제",
+      "accept": "만료 신호가 참이면 출력이 꺼지는지 확인한다.",
+      "source": "예시 사양 v2.3 · p.24 · BCM-031",
+      "files": ["LightCtrl.c"]
+    }
+  ]
+}

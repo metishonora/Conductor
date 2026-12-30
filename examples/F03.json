@@ -1,0 +1,26 @@
+{
+  "id": "F03",
+  "title": "미러 및 와이퍼 초기화",
+  "tasks": [
+    {
+      "id": "T04",
+      "module": "MirrorCtrl",
+      "stage": 2,
+      "question": "첫 유효 명령 전 미러 출력은 어떤 값으로 둘까요?",
+      "goal": "초기화 출력 기준 확정",
+      "accept": "담당자 답변에 따라 초기화 조건을 확인한다.",
+      "source": "예시 사양 v2.3 · p.41 · BCM-052",
+      "files": ["MirrorCtrl.c"]
+    },
+    {
+      "id": "T05",
+      "module": "WiperCtrl",
+      "stage": 3,
+      "role": "analysis",
+      "goal": "와이퍼 주차 위치 전이 확인",
+      "accept": "OFF 전환 후 정지 조건을 대조한다.",
+      "source": "예시 사양 v2.3 · p.32 · BCM-046",
+      "files": ["WiperCtrl.c"]
+    }
+  ]
+}

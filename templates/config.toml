@@ -1,0 +1,57 @@
+# 사내에서 경로와 실제 모델 ID, 지원 강도, 사내 경유를 확인한 뒤에만 활성화하세요.
+# 이 파일에는 비밀값이나 인증 토큰을 넣지 않습니다.
+[cli]
+approved = false
+codex = ''
+claude = ''
+antigravity = ''
+# 사내 경유, 스트림 입출력과 세션 재개를 확인한 경우에만 켜세요.
+antigravity_verified = false
+# npm의 .js 또는 .mjs 진입점을 지정할 때만 필요합니다.
+node = ''
+timeout_seconds = 1200
+# 결과 형식을 CLI에서 강제합니다. 사내 CLI나 서버가 지원하지 않을 때만 false로 바꾸세요.
+output_schema = true
+
+[models.sol]
+driver = "codex"
+id = ""
+efforts = []
+
+[models.sonnet]
+driver = "claude"
+id = ""
+efforts = []
+
+# 사내에서 확인한 모델 ID와 지원 강도를 지정하고 주석을 해제하세요.
+# [models.hydrogen]
+# driver = "antigravity"
+# id = "REPLACE_WITH_CONFIRMED_ID"
+# efforts = ["high"]
+
+[defaults]
+model = "sol"
+effort = "medium"
+
+# 응답이 느리면 low로 낮추세요. 한 번만 바꾸려면 coordinator 명령에 --effort를 붙입니다.
+[roles.coordinator]
+model = "sonnet"
+effort = "medium"
+
+[roles.analysis]
+model = "sonnet"
+effort = "high"
+
+[roles.implementation]
+effort = "medium"
+
+[roles.review]
+effort = "high"
+
+[roles.summary]
+effort = "low"
+
+# 모듈별 재정의 예시. 여러 모듈을 동시에 검토할 때는 공통 리뷰 역할을 사용합니다.
+# [modules.DoorLock]
+# model = "sol"
+# effort = "high"

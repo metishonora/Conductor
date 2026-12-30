@@ -1,0 +1,4 @@
+interface:
+  display_name: "최종 코드 리뷰"
+  short_description: "생성 코드와 직접 작성한 코드를 독립적으로 읽고 유지보수성과 결함을 검토합니다"
+  default_prompt: "$final-code-review로 지정한 파일의 최종 코드를 수정 없이 검토해 줘."

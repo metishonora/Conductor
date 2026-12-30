@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+workspace/
+demo*/
+test-results/
+.ruff_cache/
+*.zip
+.release-*/
+node_modules/
+trial*/
+.env*
+.DS_Store
+*.log
+SHA256SUMS.txt
+.venv/
