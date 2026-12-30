@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from contextlib import ExitStack
 
-from . import agents, coordinator, dashboard, drafts, planning, records, runner, tickets
+from . import agents, coordinator, dashboard, drafts, planning, records, reviews, runner, tickets
 from .common import (
     Problem,
     atomic,
@@ -45,9 +45,7 @@ def checked_profile(settings, mode, live, role, module=None, options=None):
 
 
 def review_job(root, b, ds, tasks, live, *, options=None, automatic=False, files=None):
-    d = tickets.book(b)
-    feature = tasks[0]["feature"] if len({t["feature"] for t in tasks}) == 1 else None
-    available = runner.review_files(tasks)
+    available = reviews.files_for(tasks)
     if files is None:
         files = available
     require(
@@ -55,13 +53,11 @@ def review_job(root, b, ds, tasks, live, *, options=None, automatic=False, files
         "등록한 구현 파일을 선택하세요.",
     )
     files = sorted(set(files))
-    data = snapshots(root, files)
-    require(all(v["text"].strip() for v in data.values()), "빈 파일은 검토할 수 없습니다.")
+    tasks = [t for t in tasks if set(records.paths(t)).intersection(files)]
+    feature = tasks[0]["feature"] if len({t["feature"] for t in tasks}) == 1 else None
+    data = reviews.snapshot(root, b, files, tasks if automatic else ())
     rev = version(data)
-    if automatic and (
-        any(r.get("automatic") and r["feature"] == feature and r["version"] == rev for r in b["runs"])
-        or any(j.get("automatic") and j["feature"] == feature and j["stamp"] == rev for j in d["jobs"])
-    ):
+    if automatic and reviews.already_requested(b, feature, files, rev):
         return None
     require(
         not any(
@@ -74,7 +70,7 @@ def review_job(root, b, ds, tasks, live, *, options=None, automatic=False, files
         ),
         "이 버전의 리뷰가 이미 대기 또는 실행 중입니다.",
     )
-    modules = sorted({f.split("/")[0] for f in files})
+    modules = reviews.modules_for(files)
     profile = checked_profile(
         Settings(root), b["mode"], live, "review", modules[0] if len(modules) == 1 else None, options
     )
@@ -87,50 +83,8 @@ def review_job(root, b, ds, tasks, live, *, options=None, automatic=False, files
         modules=modules,
         files=files,
         automatic=automatic,
+        review_scope=reviews.scope_for(files),
         review_tasks=[t["id"] for t in tasks],
-    )
-
-
-def auto_review(root, b, ds, feature, live):
-    tasks = [t for t in runner.tasks_for(b, feature) if t["role"] == "implementation"]
-    if not tasks or any(j.get("task") in {t["id"] for t in tasks} for j in tickets.waiting(b)):
-        return
-    if all(records.status(root, b, ds, t) == "done" for t in tasks):
-        for t in tasks:
-            agents.validate(records.get_report(root, records.latest(b, t)))
-        return review_job(root, b, ds, tasks, live, automatic=True)
-    return None
-
-
-def request_fix(root, b, task, fix):
-    require(isinstance(fix, dict) and type(fix.get("index")) is int, "수정할 지적을 선택하세요.")
-    row = next(
-        (
-            r
-            for r in b["runs"]
-            if r["id"] == fix.get("id") and r["role"] == "review" and r["state"] == "done"
-        ),
-        None,
-    )
-    require(
-        row and version(snapshots(root, row["files"])) == row["version"],
-        "파일이 바뀌었습니다. 최신 버전을 리뷰하세요.",
-    )
-    report = records.get_report(root, row)
-    agents.validate(report, True)
-    index = fix["index"]
-    require(0 <= index < len(report["findings"]), "리뷰 지적 번호를 확인하세요.")
-    finding = report["findings"][index]
-    require(
-        task["role"] == "implementation"
-        and finding["file"] in records.paths(task)
-        and row.get("feature") in (None, task["feature"])
-        and (not row.get("review_tasks") or task["id"] in row["review_tasks"]),
-        "담당 모듈을 확인하세요.",
-    )
-    return (
-        f"{row['id']}의 지적을 검토하고 허용된 범위만 수정하세요. 생성 영역은 직접 변경하지 마세요.\n"
-        f"{finding['file']}:{finding['line']} · {finding['issue'][:800]}\n수정 제안 · {finding['recommendation'][:800]}"
     )
 
 
@@ -161,16 +115,14 @@ class Desk:
                     "작업 공간에 맞는 실행 모드를 확인하세요. 사내 CLI에는 --live가 필요합니다.",
                 )
                 d = tickets.book(b)
-                for feature in b["features"]:
-                    job = self.followup(b, ds, feature["id"])
+                for (feature, module) in reviews.groups(b["tasks"]):
+                    job = self.followup(b, ds, feature, module)
                     if job:
                         job["recovered"] = True
                         coordinator.append(
-                            d,
-                            "system",
-                            feature["id"]
-                            + "의 누락된 자동 리뷰를 복구했어요. 확인 후 대기열을 재개하세요.",
-                            [],
+                            d, "system",
+                            f"{module} 자동 리뷰를 복구했어요. 확인 후 대기열을 재개하세요.",
+                            job["review_tasks"],
                         )
                 d["paused"] = bool(tickets.waiting(b))
                 for m in d["messages"]:
@@ -322,7 +274,7 @@ class Desk:
                 drafts.discard(root, b, ds, body.get("run"), body.get("stamp"))
                 return "보관한 변경본을 삭제했어요."
             t = drafts.apply(root, b, ds, body.get("run"), body.get("stamp"))
-            self.followup(b, ds, t["feature"])
+            self.followup(b, ds, t["feature"], t["module"])
             return "변경본을 적용했어요. 검증은 별도로 필요해요."
         if action == "settings":
             settings = Settings(root)
@@ -408,12 +360,13 @@ class Desk:
             require(len(tasks) == 1, "한 번에 한 작업을 확정하세요.")
             t = tasks[0]
             runner.acknowledge(root, b, ds, t, stamps[t["id"]])
-            self.followup(b, ds, t["feature"])
+            self.followup(b, ds, t["feature"], t["module"])
             return "수정본을 확정했어요. 검증은 별도로 필요해요."
         if action == "review":
             require(all(t["role"] == "implementation" for t in tasks), "구현 작업을 선택하세요.")
-            review_job(root, b, ds, tasks, self.live, options=options, files=body.get("files"))
-            coordinator.append(d, "system", "선택한 코드의 독립 리뷰를 요청했어요.", ids)
+            review = review_job(root, b, ds, tasks, self.live, options=options, files=body.get("files"))
+            kind = "통합" if review["review_scope"] == "integration" else "모듈"
+            coordinator.append(d, "system", f"선택한 코드의 {kind} 리뷰를 요청했어요.", review["review_tasks"])
             return "리뷰를 대기열에 추가했어요."
         require(action == "run", "허용되지 않은 요청입니다.")
         require(type(body.get("fresh", False)) is bool, "세션 옵션을 확인하세요.")
@@ -421,7 +374,7 @@ class Desk:
         instruction = label(body["instruction"], "추가 지시") if body.get("instruction") else None
         if body.get("fix") is not None:
             require(len(tasks) == 1, "지적별 수정 대상 한 개를 지정하세요.")
-            prompt = request_fix(root, b, tasks[0], body["fix"])
+            prompt = reviews.request_fix(root, b, tasks[0], body["fix"])
             instruction = label(prompt + ("\n" + instruction if instruction else ""), "수정 지시")
         settings = Settings(root)
         for t in tasks:
@@ -462,12 +415,14 @@ class Desk:
         )
         return f"{len(tasks)}개 작업을 요청했어요."
 
-    def followup(self, b, ds, feature):
+    def followup(self, b, ds, feature, module):
         try:
-            return auto_review(self.root, b, ds, feature, self.live)
+            tasks = reviews.groups(b["tasks"]).get((feature, module), [])
+            if reviews.ready(self.root, b, ds, tasks):
+                return review_job(self.root, b, ds, tasks, self.live, automatic=True)
         except (Problem, OSError) as exc:
             reason = str(exc) if isinstance(exc, Problem) else "로컬 파일을 확인하세요."
-            message = feature + " 자동 리뷰 보류 · " + reason
+            message = feature + " · " + module + " 자동 리뷰 보류 · " + reason
             d = tickets.book(b)
             if not any(m["text"] == message for m in d["messages"][-8:]):
                 coordinator.append(d, "system", message, [])
@@ -495,7 +450,7 @@ class Desk:
             if len(active) + len(starting) >= 2:
                 return None
             used = {m for r in active + starting for m in r["modules"]}
-            for j in tickets.waiting(b):
+            for j in sorted(tickets.waiting(b), key=lambda job: bool(job.get("automatic"))):
                 if j["id"] not in self.claims and used.isdisjoint(j["modules"]):
                     self.claims[j["id"]] = j
                     return j
@@ -527,6 +482,7 @@ class Desk:
                     self.root,
                     job["feature"],
                     automatic=job["automatic"],
+                    module=job["modules"][0] if job["automatic"] else None,
                     files=None if job["automatic"] else job["files"],
                     simulation=test,
                     **opts,
@@ -582,7 +538,7 @@ class Desk:
                     )
                     coordinator.append(d, "system", text, affected, run=result["id"])
                     if result["state"] == "done" and result["role"] == "implementation":
-                        self.followup(b, ds, job["feature"])
+                        self.followup(b, ds, job["feature"], job["modules"][0])
                 records.save(self.root, b)
             self.wake.set()
         return True

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from functools import lru_cache
 
+from . import reviews
 from .agents import validate
 from .common import (
     BASE,
@@ -79,6 +80,8 @@ def public_run(root, row, model):
             "version",
             "feature",
             "module",
+            "modules",
+            "queued_at",
             "automatic",
             "review_tasks",
             "files",
@@ -136,6 +139,7 @@ def build_model(root, b, ds):
                 item["state"] = "unreadable"
             item["decisionChanged"] = last["decisions"] != item["decisions"]
         data["tasks"].append(item)
+    seen = set()
     for row in reversed(b["runs"]):
         if row["role"] != "review":
             continue
@@ -145,6 +149,11 @@ def build_model(root, b, ds):
         except Problem:
             item["stale"] = True
             data["errors"].append(row["id"] + " 현재 파일 읽을 수 없음")
+        item["review_scope"] = reviews.scope_of(row)
+        key = reviews.identity(row)
+        item["current"] = not item["stale"] and key not in seen
+        if not item["stale"]:
+            seen.add(key)
         data["reviews"].append(item)
     return data
 

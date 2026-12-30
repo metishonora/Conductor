@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 
-from . import agents, publication, staging, tickets
+from . import agents, publication, reviews, staging, tickets
 from .common import (
     LEVELS,
     Problem,
@@ -42,10 +42,6 @@ def tasks_for(b, feature):
     tasks = [t for t in b["tasks"] if t["feature"] == feature]
     require(tasks, "등록된 기능이 없습니다.")
     return tasks
-
-
-def review_files(tasks):
-    return sorted({p for t in tasks if t["role"] == "implementation" for p in paths(t)})
 
 
 def active(b):
@@ -143,6 +139,8 @@ def reserve(root, b, stack, request, **fields):
         "resumed": False,
         **fields,
     }
+    if row["role"] == "implementation":
+        row["review_policy"] = "module"
     b["runs"].append(row)
     return row
 
@@ -406,9 +404,15 @@ def run_one(
             require(state != "missing", "모듈 폴더에 대상 파일을 준비하세요.")
             require(state == "ready" or redo, "기존 작업 재실행은 --redo로 지정하세요.")
             require(
-                not any(t["module"] in r["modules"] for r in active(b) if r["role"] != "review"),
+                not any(t["module"] in r["modules"] for r in active(b)),
                 "같은 모듈에서 작업을 실행 중입니다.",
             )
+            if ticket:
+                fix = tickets.find(b, ticket).get("fix")
+                if fix:
+                    # A sibling file in an integration review can change without
+                    # invalidating this single task's own ticket stamp.
+                    reviews.request_fix(root, b, t, fix)
             key, prev = previous_session(root, b, t, request["driver"], fresh)
             data = snapshots(root, paths(t), True)
             for file in t["context"] + (
@@ -482,6 +486,7 @@ def review(
     files=None,
     live=False,
     automatic=False,
+    module=None,
     overrides=None,
     simulation=None,
     ticket=None,
@@ -489,41 +494,54 @@ def review(
     with ExitStack() as stack:
         with transaction(root) as (b, ds):
             tasks = tasks_for(b, feature) if feature else []
+            job = tickets.find(b, ticket) if ticket else None
+            # Old paused tickets retain their exact snapshot and review intent.
+            # Only explicit queue resumption can activate one of those tickets.
+            legacy = bool(job and not job.get("review_scope"))
             if automatic:
-                require(feature and not files, "자동 리뷰에는 기능 번호가 필요합니다.")
-                impl = [t for t in tasks if t["role"] == "implementation"]
-                if not impl or not all(status(root, b, ds, t) == "done" for t in impl):
+                require(feature and not files, "자동 리뷰에는 기능과 모듈이 필요합니다.")
+                if legacy:
+                    tasks = [t for t in tasks if t["role"] == "implementation"]
+                else:
+                    groups = reviews.groups(tasks)
+                    if module is None and len(groups) == 1:
+                        module = next(iter(groups))[1]
+                    require((feature, module) in groups, "자동 리뷰할 구현 모듈을 지정하세요.")
+                    tasks = groups[feature, module]
+                if not reviews.ready(root, b, ds, tasks, legacy=legacy):
                     return None
-                for t in impl:
-                    agents.validate(get_report(root, latest(b, t)))
-            selected = sorted(set(files or review_files(tasks)))
+            selected = sorted(set(files or reviews.files_for(tasks)))
             require(selected, "검토할 파일 또는 구현 작업이 없습니다.")
             if files and feature:
                 require(
                     set(files) <= {p for t in tasks for p in paths(t)},
                     "기능에 속하지 않은 파일입니다.",
                 )
-            snapshot = snapshots(root, selected)
-            require(all(v["text"].strip() for v in snapshot.values()), "빈 파일은 검토할 수 없습니다.")
+            snapshot = reviews.snapshot(root, b, selected, tasks if automatic else ())
             rev = version(snapshot)
-            if automatic:
-                # Hash the same bytes that will go to the reviewer, even if a file changed
-                # between the earlier readiness check and capturing this snapshot.
-                for t in impl:
-                    require(
-                        version({p: snapshot[p] for p in paths(t)}) == latest(b, t)["version"],
-                        "최종 파일이 변경되었습니다. 자동 리뷰를 보류합니다.",
-                    )
-            if automatic and any(
-                r.get("automatic") and r["feature"] == feature and r["version"] == rev
-                for r in b["runs"]
-            ):
+            if automatic and reviews.already_requested(b, feature, selected, rev, ticket):
                 return None
-            modules = sorted({f.split("/")[0] for f in selected})
+            modules = reviews.modules_for(selected)
+            require(
+                all(set(modules).isdisjoint(r["modules"]) for r in active(b)),
+                "같은 모듈에서 작업을 실행 중입니다.",
+            )
+            targets = [t["id"] for t in tasks if set(paths(t)).intersection(selected)]
+            if job:
+                if automatic:
+                    require((job.get("review_tasks") or targets) == targets, "자동 리뷰 대상이 바뀌었습니다.")
+                targets = job.get("review_tasks") or targets
             settings = Settings(root)
             request = settings.resolve("review", modules[0] if len(modules) == 1 else None, overrides)
             settings.preflight(b["mode"], live, request)
             packet = agents.review_input(snapshot)
+            scope = "legacy" if legacy and len(modules) > 1 else reviews.scope_for(selected)
+            if scope == "integration":
+                packet["instructions"] += (
+                    "\n모듈 간 통합 리뷰다. 선택한 파일 사이의 인터페이스, 신호의 의미와 유효 조건, "
+                    "송수신 시점과 데이터 형식의 일관성을 확인한다. 파일만으로 알 수 없는 연결은 "
+                    "미검증 범위에 적고 실제 연동이나 요구사항 충족을 단정하지 않는다."
+                )
             r = reserve(
                 root,
                 b,
@@ -536,6 +554,8 @@ def review(
                 automatic=automatic,
                 version=rev,
                 files=selected,
+                review_scope=scope,
+                review_tasks=targets or None,
             )
             tickets.attach(b, ticket, r, rev)
             commit(root, b, ds)
@@ -627,12 +647,15 @@ def run(
             settings.preflight(b["mode"], live, profile)
             previous_session(root, b, t, profile["driver"], fresh)
             groups.setdefault(t["module"], []).append(t)
-        impl_modules = {t["module"] for t in tasks_for(b, feature) if t["role"] == "implementation"}
-        if impl_modules:
-            rev = settings.resolve(
-                "review", next(iter(impl_modules)) if len(impl_modules) == 1 else None
-            )
-            settings.preflight(b["mode"], live, rev)
+        targets = reviews.groups(tasks_for(b, feature))
+        review_modules = []
+        for (_, module), impl in targets.items():
+            if tid and tid not in {t["id"] for t in impl}:
+                continue
+            if module not in groups and not reviews.ready(root, b, ds, impl):
+                continue
+            settings.preflight(b["mode"], live, settings.resolve("review", module))
+            review_modules.append(module)
     output = []
     guard = threading.Lock()
 
@@ -654,12 +677,27 @@ def run(
                 break
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(group, group_tasks) for group_tasks in groups.values()]
-        for f in futures:
-            f.result()
-    outcome = review(
-        root, feature, live=live, automatic=True, simulation=(simulations or {}).get("review")
-    )
-    if outcome:
-        output.append(outcome)
+        # Submit all user work first. A free slot can review a finished module
+        # while a slow or blocked sibling is still working.
+        pending = {pool.submit(group, batch): module for module, batch in groups.items()}
+        followups = []
+
+        def enqueue(module):
+            followups.append(pool.submit(
+                review, root, feature, module=module, live=live, automatic=True,
+                simulation=(simulations or {}).get("review"),
+            ))
+
+        for module in review_modules:
+            if module not in groups:
+                enqueue(module)
+        for future in as_completed(pending):
+            future.result()
+            module = pending[future]
+            if module in review_modules:
+                enqueue(module)
+        for future in followups:
+            outcome = future.result()
+            if outcome:
+                output.append(outcome)
     return output

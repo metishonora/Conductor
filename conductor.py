@@ -63,7 +63,7 @@ def parser():
     options.add_argument("role", choices=ROLES)
     options.add_argument("--module")
     coordinator = commands.add_parser("coordinator", help="확인한 모델과 강도로 Claude Code 열기")
-    workers = commands.add_parser("run", help="준비된 모듈 작업과 기능 자동 리뷰 실행")
+    workers = commands.add_parser("run", help="준비된 작업 실행과 모듈별 자동 리뷰")
     workers.add_argument("feature")
     workers.add_argument("--task")
     workers.add_argument("--redo", action="store_true", help="기존 작업 명시적 재실행")
@@ -71,7 +71,7 @@ def parser():
     workers.add_argument("--instruction", help="지정한 작업에 이번 한 번만 전달할 추가 지시")
     stop = commands.add_parser("stop", help="이 작업 공간의 실행 번호 하나를 중지")
     stop.add_argument("run_id", help="status에 표시된 W 또는 R 실행 번호")
-    manual = commands.add_parser("review", help="기능 또는 지정 파일 독립 리뷰")
+    manual = commands.add_parser("review", help="기능 또는 지정 파일 리뷰 (여러 모듈 선택 시 통합 리뷰)")
     manual.add_argument("feature", nargs="?")
     manual.add_argument("--files", nargs="+", help="work 기준 Module/file 경로")
     for c in (workers, manual, options, coordinator):
@@ -116,7 +116,7 @@ def prepare(root, args):
     if demo:
         jobs = runner.run(root, "F01", simulations={"T01": {"delay": 0.55}, "T02": {"delay": 0.18}})
         jobs += runner.run(root, "F02", simulations={"T03": {"failed_test": True}})
-        require(len(jobs) == 4 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")
+        require(len(jobs) == 5 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")
 
 
 def show(root):

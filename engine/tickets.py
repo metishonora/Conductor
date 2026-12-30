@@ -87,10 +87,14 @@ def attach(b, tid, row, expected):
     require(
         job.get("task") == row.get("task")
         and job.get("files") == row.get("files")
-        and job["feature"] == row["feature"],
+        and job["feature"] == row["feature"]
+        and job["modules"] == row["modules"]
+        and job.get("automatic") == row.get("automatic")
+        and job.get("review_scope", row.get("review_scope")) == row.get("review_scope"),
         "대상 작업이 바뀌었습니다.",
     )
     row["ticket"] = tid
+    row["queued_at"] = job["time"]
     if job.get("review_tasks"):
         row["review_tasks"] = job["review_tasks"]
     job.update(state="linked", run=row["id"])
