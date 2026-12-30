@@ -18,6 +18,7 @@
 | `engine/records.py` / `dashboard.py` | 작업 공간 기록과 읽기 전용 HTML 내보내기 |
 | `ui` / `assets/app.html` | React 화면 소스와 빌드 결과. HTML 본문에 로컬 글꼴과 초기 데이터를 주입 |
 | `engine/guides.py` / `templates/guides` | 역할별 지침의 기본값, 저장, 실행에 전달할 내용. 고정 규칙은 `templates/AGENTS.md`와 `engine/coordinator.py` |
+| `engine/specs.py` / `ui/changes.jsx` | 사양 두 버전의 비교, 변경별 담당 스레드와 제외 표시. 비교 방식을 바꾸면 `FORMAT`을 올림 |
 | `engine/areas.py` | 사양 문서별 코디네이터, 모듈 소유, 프로젝트 공통 사양 버전. 기록에서는 `areas`와 기능의 `area`, `release` |
 | `ui/board.jsx` / `roles.jsx` | 코디네이터에 매달린 스레드 지도, 역할별 모델과 지침 편집 |
 | `ui/coordinator.jsx` / `thread.jsx` / `turn.jsx` | 코디네이터 대화, 작업 한 건, 사용자가 답할 한 건. `common.jsx`의 `turns()`가 답할 일의 종류와 순서를 정함 |

@@ -113,6 +113,7 @@ def prepare(root, args):
     if demo or args.sample:
         sample(root, demo)
     if demo:
+        shutil.copytree(BASE / "examples/specs", root / "specs", dirs_exist_ok=True)
         with records.transaction(root) as (b, ds):
             b["release"] = "2.3"
             b["areas"] = [{"id": "A01", "title": "Light"}, {"id": "A02", "title": "Body"}]

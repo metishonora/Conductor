@@ -12,6 +12,7 @@ import {
   areasOf,
   releaseOf,
   threadsOf,
+  specOf,
   withModel,
   time,
 } from './common.jsx';
@@ -47,9 +48,18 @@ const words = {
   done: '끝남',
 };
 
+/** One line about the specification, worded by what is left to do. */
+export function SpecNote({ area }) {
+  const s = specOf(useApp().d, area);
+  if (s.state === 'read')
+    return s.left
+      ? '변경 ' + s.total + '건 중 ' + s.left + '건 남음'
+      : '변경 ' + s.total + '건 모두 처리';
+  return { unread: '변경점 찾기', alone: '이전 버전 PDF 없음', missing: 'PDF 없음' }[s.state];
+}
 /** One coordinator and every thread hanging from it, with how far each has come. */
 export function Threads({ area, labels = true }) {
-  const { d, mine, go, page } = useApp();
+  const { d, mine, go, page, interactive } = useApp();
   const all = threadsOf(d, area)
     .map((t) => standing(d, t, mine))
     .sort((a, b) => a.group - b.group);
@@ -73,6 +83,15 @@ export function Threads({ area, labels = true }) {
             </span>
           ))}
       </div>
+      {interactive && ['read', 'unread'].includes(specOf(d, area)?.state) && (
+        <button
+          className={'link specLink' + (specOf(d, area).left ? ' lit' : '')}
+          onClick={() => go(areaPage(area) + '/changes')}
+        >
+          {specOf(d, area).from ? specOf(d, area).from + '에서 ' + specOf(d, area).to + ', ' : ''}
+          <SpecNote area={area} />
+        </button>
+      )}
       {!all.length && <p className="quiet none">아직 스레드가 없어요.</p>}
       {rows.length > 0 && <Rows rows={rows} />}
       {past.length > 0 && (

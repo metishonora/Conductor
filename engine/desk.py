@@ -15,6 +15,7 @@ from . import (
     planning,
     records,
     runner,
+    specs,
     tickets,
 )
 from .common import (
@@ -286,6 +287,7 @@ class Desk:
                 model["guides"] = guides.summary(self.root, [a["id"] for a in areas.book(b)])
             except (Problem, OSError) as exc:
                 model["errors"].append(str(exc) if isinstance(exc, Problem) else "지침 파일을 확인하세요.")
+            model["specs"] = specs.status(self.root, b)
             if self.warning:
                 model["errors"].append(self.warning)
             return model
@@ -309,6 +311,16 @@ class Desk:
             else:
                 row["fixed"] = agents.fixed(row["key"]) if row["key"] in ROLES else ""
         return {"limit": guides.LIMIT, "guides": rows}
+
+    def spec(self, body):
+        require(isinstance(body, dict) and set(body) == {"area"}, "코디네이터를 확인하세요.")
+        with records.transaction(self.root) as (b, _):
+            area = areas.check(b, body["area"])
+        require(area, "코디네이터를 확인하세요.")
+        command = Settings(self.root).spec if b["mode"] == "cli" else None
+        place, data = specs.build(self.root, b, area, command)
+        with records.transaction(self.root) as (b, _):
+            return specs.view(b, area, place, data)
 
     def compare(self, body):
         require(isinstance(body, dict) and set(body) == {"run"}, "비교할 실행 번호를 확인하세요.")
@@ -370,6 +382,11 @@ class Desk:
         if action == "deleteArea":
             areas.remove(root, b, body.get("area"))
             return "코디네이터를 지웠어요."
+        if action == "skipChanges":
+            specs.skip(
+                root, b, body.get("area"), body.get("id"), body.get("items"), body.get("off") is True
+            )
+            return "변경점 표시를 바꿨어요."
         if action == "release":
             b["release"] = label(body.get("version"), "사양 버전", 40)
             return "사양 버전을 바꿨어요."

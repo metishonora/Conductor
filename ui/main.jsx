@@ -25,6 +25,7 @@ import { Coordinator } from './coordinator.jsx';
 import { useTaskDrafts } from './taskDrafts.jsx';
 import { Thread } from './thread.jsx';
 import { Board } from './board.jsx';
+import { Changes } from './changes.jsx';
 import { Roles } from './roles.jsx';
 import Dialogs from './dialogs.jsx';
 
@@ -127,7 +128,7 @@ function Sidebar() {
             <div key={key} className="lead">
               <button
                 className="home"
-                aria-current={here(areaPage(key))}
+                aria-current={here(areaPage(key)) || here(areaPage(key) + '/changes')}
                 onClick={() => go(areaPage(key))}
               >
                 <span className="name">{areaName(d, key)}</span>
@@ -186,9 +187,12 @@ function App() {
       ? hash
       : leads.includes(asked)
         ? areaPage(asked)
-        : '~board';
+        : interactive && asked.endsWith('/changes') && leads.includes(asked.split('/')[0])
+          ? hash
+          : '~board';
+  const changes = page.endsWith('/changes');
   // The coordinator whose threads stay open in the list while looking at something else.
-  const lead = task ? areaOf(d, task) : page.startsWith('~') ? page.slice(1) : page;
+  const lead = task ? areaOf(d, task) : page.startsWith('~') ? page.slice(1).split('/')[0] : page;
   const [area, stay] = useState(lead);
   useEffect(() => {
     if (leads.includes(lead)) stay(lead);
@@ -422,6 +426,8 @@ function App() {
             <Board />
           ) : page === '~roles' ? (
             <Roles />
+          ) : changes ? (
+            <Changes key={page} area={lead} />
           ) : (
             <Coordinator key={page} area={lead} />
           )}

@@ -1355,3 +1355,109 @@ nav .home .note {
   font-weight: 600;
   margin-right: 10px;
 }
+
+/* What changed between two documents */
+.pageTitle {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+.howto {
+  margin-top: 14px;
+  display: grid;
+  gap: 6px;
+}
+.tabs .all {
+  margin-left: auto;
+  color: var(--soft);
+}
+.changes > li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.changes header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.changes header label {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.changes header input {
+  transform: translateY(2px);
+}
+.changes header b {
+  font-weight: 620;
+}
+.changes header span {
+  font-size: 13px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.changes del,
+.changes ins,
+.near {
+  display: block;
+  white-space: pre-wrap;
+  text-decoration: none;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.near {
+  color: var(--soft);
+}
+.changes del {
+  background: var(--red-wash);
+  text-decoration: line-through;
+  text-decoration-color: #b3261e80;
+}
+.changes ins {
+  background: #e6f4ea;
+}
+.takers {
+  font-size: 14px;
+  color: var(--soft);
+  margin-top: 8px;
+}
+.takers .link {
+  margin-right: 8px;
+  color: var(--ink);
+}
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.picked > span {
+  flex: 1;
+}
+.specLink {
+  font-size: 14px;
+  margin: 2px 0 0 0;
+  font-weight: 450;
+}
+.specLink.lit {
+  color: var(--amber);
+}
+@media (max-width: 640px) {
+  .changes header {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .picked {
+    flex-wrap: wrap;
+  }
+  .picked > span {
+    flex-basis: 100%;
+  }
+}
+
+.crumb .link + .link {
+  margin-left: 10px;
+}

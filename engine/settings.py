@@ -24,6 +24,10 @@ from .common import (
 )
 
 
+# Prints UTF-8 text with a form feed between pages.
+PDF_TEXT = ["pdfcraft-cli", "text", "{pdf}"]
+
+
 def template(mode, *, zsh=False):
     text = read_text(BASE / "templates/config.toml")
     if zsh:
@@ -51,11 +55,21 @@ class Settings:
         except (ValueError, RecursionError) as e:
             raise Problem("config.toml 형식 오류 · 실행하지 않았습니다.") from e
         require(
-            set(data) <= {"defaults", "roles", "modules", "models", "cli"}
+            set(data) <= {"defaults", "roles", "modules", "models", "cli", "spec"}
             and all(isinstance(d, dict) for d in data.values()),
             "config.toml 섹션 이름을 확인하세요.",
         )
         self.root = root
+        spec = data.get("spec", {})
+        self.spec = spec.get("command", PDF_TEXT)
+        require(
+            set(spec) <= {"command"}
+            and isinstance(self.spec, list)
+            and self.spec
+            and all(isinstance(x, str) and x for x in self.spec)
+            and any("{pdf}" in x for x in self.spec[1:]),
+            "[spec] command에는 명령과 {pdf}를 배열로 적으세요.",
+        )
         self.cli = data.get("cli", {})
         require(
             set(self.cli)

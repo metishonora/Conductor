@@ -222,6 +222,40 @@ def intent(text):
     )
 
 
+def split(changes, catalog):
+    """Offline example: give each change to the module that its own words name."""
+    groups = {}
+    for item in changes:
+        words = " ".join((item["heading"], item["old"], item["new"])).casefold()
+        module = next((m for m in catalog if m.casefold() in words and catalog[m]), None)
+        if module:
+            groups.setdefault(module, []).append(item)
+    if not groups:
+        return None
+    tasks = []
+    for module, items in groups.items():
+        marks = ", ".join(str(i["n"]) for i in items)
+        places = ", ".join("p." + str(i["page"] or i["old_page"]) for i in items)
+        tasks.append(
+            {
+                "module": module,
+                "goal": (items[0]["heading"] or module) + " 변경 반영",
+                "files": catalog[module][:1],
+                "accept": "바뀐 사양 문구와 결과가 일치하는지 확인하고 근거를 적는다.",
+                "source": f"변경 {marks} · {places}",
+                "question": "",
+            }
+        )
+    left = [str(i["n"]) for i in changes if all(i not in g for g in groups.values())]
+    return {
+        "reply": f"{len(tasks)}개 작업으로 나눴어요."
+        + (f" 변경 {', '.join(left)}은 담당 모듈을 찾지 못했어요." if left else ""),
+        "action": "plan",
+        "tasks": [],
+        "plan": {"title": "사양 변경 반영", "tasks": tasks},
+    }
+
+
 def suggest(packet):
     """Deterministic offline examples. Never infer a specification or a threshold."""
     text = packet["request"]
@@ -241,6 +275,9 @@ def suggest(packet):
         "tasks": [],
         "reply": "어느 모듈에서 무엇을 바꿀까요? 대상 파일과 완료 조건을 함께 알려주세요.",
     }
+    changes = (packet.get("spec_changes") or {}).get("items", [])
+    if changes and not names and re.search(r"변경", text):
+        return split(changes, catalog) or ask
     if not names:
         return ask
     goal = re.sub(

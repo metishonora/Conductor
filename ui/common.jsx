@@ -34,6 +34,8 @@ export const areaOf = (d, t) => featureRow(d, t)?.area || '';
 export const releaseOf = (d, t) => featureRow(d, t)?.release || '';
 export const areaName = (d, key) => d.areas.find((a) => a.id === key)?.title || '코디네이터';
 export const areaPage = (key) => (key ? '~' + key : '');
+/** How the two newest documents of a coordinator compare: counts, and whether they were read. */
+export const specOf = (d, key) => d.specs?.[key];
 export const threadsOf = (d, key) => d.tasks.filter((t) => areaOf(d, t) === key);
 /** A conversation holds what was said there and what happened to its own threads. */
 export const heard = (d, m, key) =>

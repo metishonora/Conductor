@@ -8,6 +8,8 @@ import {
   areaOf,
   areaName,
   threadsOf,
+  areaPage,
+  specOf,
   heard,
   allRuns,
   waiting,
@@ -18,7 +20,7 @@ import {
   covers,
 } from './common.jsx';
 import { Turn } from './turn.jsx';
-import { Threads } from './board.jsx';
+import { Threads, SpecNote } from './board.jsx';
 import { word } from './thread.jsx';
 
 const outcome = (r) => {
@@ -61,6 +63,7 @@ function Proposal({ m }) {
                 <b>{t.module}</b>
               )}{' '}
               {t.goal}
+              {/변경 \d/.test(t.source) && <span className="quiet"> {t.source}</span>}
               {t.question && (!done || t.state === 'question') && (
                 <span className="quiet"> 확인할 것: {t.question}</span>
               )}
@@ -322,7 +325,7 @@ export function Composer({
   );
 }
 export function Coordinator({ area }) {
-  const { d, said, setSaid, send, open, busy, online, interactive, mine: everyone } = useApp();
+  const { d, said, setSaid, send, open, go, busy, online, interactive, mine: everyone } = useApp();
   const scroll = useRef(null);
   const mine = everyone.filter((x) => areaOf(d, x.t) === area);
   const threads = threadsOf(d, area);
@@ -351,6 +354,11 @@ export function Coordinator({ area }) {
               {interactive && (
                 <button className="link" onClick={() => open('area', { area })}>
                   고치기
+                </button>
+              )}{' '}
+              {interactive && specOf(d, area) && (
+                <button className="link" onClick={() => go(areaPage(area) + '/changes')}>
+                  <SpecNote area={area} />
                 </button>
               )}
             </p>

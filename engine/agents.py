@@ -84,10 +84,11 @@ def guided(role, guide):
     return fixed(role) + note + guide if fixed(role) else guide
 
 
-def worker_input(task, ds, previous, guide=""):
+def worker_input(task, ds, previous, guide="", changes=None):
     return {
         "instructions": guided(task["role"], guide),
         "task": task,
+        **({"spec_changes": changes} if changes else {}),
         "decisions": [
             {k: d[k] for k in ("id", "answer", "source", "replaces")}
             for d in current_decisions(ds, task)

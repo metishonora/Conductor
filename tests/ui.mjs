@@ -397,8 +397,41 @@ await scene(async ({ p, shot, root }) => {
   await click('작업 목록');
   await check('areas-menu-390');
 });
+// The two documents are compared without a model, and every change ends up somewhere.
+await scene(async ({ p, shot }) => {
+  const { dialog, button, click, side, check } = tools(p, shot);
+  await click('버전 바꾸기');
+  await dialog.getByRole('textbox', { name: '사양 버전' }).fill('2.4');
+  await click('저장', dialog);
+  await p.locator('.specLink').first().click();
+  await p.locator('.changes li').nth(3).waitFor();
+  await p.locator('.changes ins').getByText('400ms').waitFor();
+  await check('changes');
+  await p.getByRole('checkbox', { name: /변경 4/ }).check();
+  await click('작업 필요 없음');
+  await button('제외한 것 1').click();
+  await click('남은 것으로 되돌리기');
+  await button('남은 것 4').click();
+  await p.getByRole('checkbox', { name: /변경 4/ }).check();
+  await click('작업 필요 없음');
+  await click('모두 고르기');
+  await click('작업으로 나누기');
+  await p.locator('.proposal').getByText('변경 1 · p.3').waitFor();
+  await click('2개 작업 추가');
+  await p.getByRole('button', { name: '변경 4건 모두 처리' }).click();
+  await button('맡긴 것 3').click();
+  assert.equal(await p.locator('.takers').count(), 3);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await check('changes-390');
+  await p.locator('.takers .link').first().click();
+  await p.locator('h1').getByText('SignalRx').waitFor();
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await side.getByRole('button', { name: /^Body/ }).click();
+  await click('변경점 찾기');
+  await p.locator('.changes ins').getByText('OFF로 둔다').waitFor();
+});
 console.log(
-  'PASS: answer, stop, fix, skip, propose, guides, briefs, board, restart, draft, manual edit, new module, several coordinators, ' +
+  'PASS: answer, stop, fix, skip, propose, guides, briefs, board, restart, draft, manual edit, new module, several coordinators, changes, ' +
     audits +
     ' audits',
 );

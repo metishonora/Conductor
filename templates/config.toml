@@ -17,6 +17,11 @@ timeout_seconds = 1200
 # 결과 형식을 CLI에서 강제합니다. 사내 CLI나 서버가 지원하지 않을 때만 false로 바꾸세요.
 output_schema = true
 
+# 사양 PDF에서 글자를 뽑는 명령. 결과는 표준 출력의 UTF-8 텍스트이고 쪽 사이는 폼피드(\f)입니다.
+# 이 형식으로 출력하면 다른 도구를 써도 됩니다. 예: ["pdftotext", "-layout", "{pdf}", "-"]
+[spec]
+command = ["pdfcraft-cli", "text", "{pdf}"]
+
 [models.sol]
 driver = "codex"
 id = ""

@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 
-from . import agents, areas, guides, publication, staging, tickets
+from . import agents, areas, guides, publication, specs, staging, tickets
 from .common import (
     LEVELS,
     Problem,
@@ -427,7 +427,13 @@ def run_one(
             if prior:
                 handoff = get_report(root, prior)
                 agents.validate(handoff)
-            packet = agents.worker_input(t, ds, handoff, guides.compose(root, t["role"], areas.of_task(b, t)))
+            packet = agents.worker_input(
+                t,
+                ds,
+                handoff,
+                guides.compose(root, t["role"], areas.of_task(b, t)),
+                specs.for_task(root, b, t),
+            )
             if instruction is not None:
                 instruction = label(instruction, "추가 지시")
                 packet["instruction"] = instruction

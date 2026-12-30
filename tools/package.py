@@ -48,6 +48,7 @@ FILES = (
     "engine/drafts.py",
     "engine/guides.py",
     "engine/areas.py",
+    "engine/specs.py",
     "engine/publication.py",
     "engine/planning.py",
     "engine/tickets.py",
@@ -71,6 +72,7 @@ FILES = (
     "examples/F01.json",
     "examples/F02.json",
     "examples/F03.json",
+    *(f"examples/specs/{name} {v}.txt" for name in ("Light", "Body") for v in ("2.3", "2.4")),
     *(
         f"examples/work/{mod}/{mod}.c"
         for mod in ("SignalRx", "LightCtrl", "DoorLock", "MirrorCtrl", "WiperCtrl")

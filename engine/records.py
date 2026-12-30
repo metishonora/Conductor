@@ -56,7 +56,7 @@ def init(root, project, mode, *, zsh=False):
         "빈 폴더를 지정하세요. 기존 자료는 유지했습니다.",
     )
     root.mkdir(parents=True, exist_ok=True)
-    for name in ("work", "results", ".locks"):
+    for name in ("work", "results", "specs", ".locks"):
         (root / name).mkdir()
     atomic(root / "config.toml", template(mode, zsh=zsh))
     instructions = read_text(BASE / "templates/CLAUDE.md")

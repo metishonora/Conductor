@@ -1,0 +1,29 @@
+BodyControl 예시 사양 Body 2.3
+
+1. 개요
+이 문서는 시험용으로 지어낸 사양이다.
+1.1 대상
+DoorLock, MirrorCtrl, WiperCtrl
+
+합성 자료 1 / 4
+BodyControl 예시 사양 Body 2.3
+
+2. 도어
+2.1 DoorLock 잠금
+차속이 15km/h를 넘으면 잠근다.
+
+합성 자료 2 / 4
+BodyControl 예시 사양 Body 2.3
+
+3. 미러
+3.1 MirrorCtrl 초기 상태
+첫 유효 명령 전의 출력은 정하지 않는다.
+
+합성 자료 3 / 4
+BodyControl 예시 사양 Body 2.3
+
+4. 와이퍼
+4.1 WiperCtrl 주차 위치
+정지 명령을 받으면 주차 위치까지 움직인 뒤 멈춘다.
+
+합성 자료 4 / 4
