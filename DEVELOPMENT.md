@@ -1,6 +1,6 @@
 # 개발과 재현
 
-[Phase 2.2 구현 근거와 Claude 리뷰 안내](IMPLEMENTATION_RATIONALE.md)
+[Phase 2.3 변경 내역 및 이전 구현 근거](IMPLEMENTATION_RATIONALE.md)
 
 제품 실행에는 Python 3.9 이상과 브라우저가 필요합니다. 런타임은 표준 라이브러리와 동봉한 TOML 파서로 구성됩니다. UI 소스 변경 및 브라우저 자동 검증에만 저장소 루트의 Node.js 환경을 사용합니다. 배포 ZIP에는 개발용 Node.js 의존성이나 테스트용 CLI가 필요 없습니다.
 

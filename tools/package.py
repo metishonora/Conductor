@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Conductor-Phase2.2"
+NAME = "Conductor-Phase2.3"
 SKILL = "final-code-review"
 SKILL_FILES = ("SKILL.md", "agents/openai.yaml")
 FILES = (
@@ -192,7 +192,7 @@ def build():
         (preview / "Conductor.html").write_bytes(html.read_bytes())
         (preview / "START.txt").write_bytes(
             (
-                "Conductor Phase 2.2 · 읽기 전용 미리보기\r\n\r\n"
+                "Conductor Phase 2.3 · 읽기 전용 미리보기\r\n\r\n"
                 "압축을 풀고 Conductor.html을 Edge 또는 Chrome에서 여세요.\r\n"
                 "합성 예시 5개와 코드 리뷰, 결정 기록을 볼 수 있습니다.\r\n"
                 "대화, 실행 및 중지는 전체 패키지의 start.py에서만 사용할 수 있습니다.\r\n"

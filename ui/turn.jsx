@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useTaskDraft } from './taskDrafts.jsx';
 import {
   useApp,
   Button,
@@ -39,13 +40,13 @@ export function Reach({ chosen, onChange, held = [] }) {
 }
 function Question({ t }) {
   const { d, send, run, busy } = useApp();
-  const [answer, setAnswer] = useState('');
-  const [source, setSource] = useState('');
-  const [chosen, choose] = useState([t.id]);
+  const [draft, update, clear] = useTaskDraft(t, 'question', { answer: '', source: '', chosen: [t.id] });
+  const { answer, source, chosen } = draft;
   const ready = answer.trim() && source.trim() && !busy;
   const save = async (start) => {
     const targets = d.tasks.filter((x) => chosen.includes(x.id));
     const next = await send({ action: 'decide', tasks: chosen, stamps: stamp(targets), answer, source });
+    if (next) clear();
     if (next && start) await run(next.tasks.filter((x) => chosen.includes(x.id) && canRun(next, x)));
   };
   return (
@@ -58,7 +59,7 @@ function Question({ t }) {
         placeholder="담당자에게 확인한 답"
         maxLength={3000}
         value={answer}
-        onChange={(e) => setAnswer(e.target.value)}
+        onChange={(e) => update({ ...draft, answer: e.target.value })}
       />
       {answer.trim() && (
         <>
@@ -68,9 +69,9 @@ function Question({ t }) {
             placeholder="근거 (예: 담당자 메일, 사양서 p.41)"
             maxLength={3000}
             value={source}
-            onChange={(e) => setSource(e.target.value)}
+            onChange={(e) => update({ ...draft, source: e.target.value })}
           />
-          <Reach chosen={chosen} onChange={choose} held={[t.id]} />
+          <Reach chosen={chosen} onChange={(ids) => update({ ...draft, chosen: ids })} held={[t.id]} />
           <div className="acts">
             <Button kind="primary" disabled={!ready} onClick={() => save(true)}>
               {chosen.length > 1 ? '답하고 ' + chosen.length + '개 실행' : '답하고 실행'}
@@ -87,7 +88,7 @@ function Question({ t }) {
 function Retry({ title, basis, t, label = '다시 실행', children }) {
   const { d, run, busy, page } = useApp();
   const inline = !page; // A task page already has its own instruction box below.
-  const [text, setText] = useState('');
+  const [text, setText, clear] = useTaskDraft(t, 'retry', '');
   return (
     <>
       <h2>{title}</h2>
@@ -109,7 +110,9 @@ function Retry({ title, basis, t, label = '다시 실행', children }) {
             <Button
               kind={children ? '' : 'primary'}
               disabled={busy || !canRun(d, t)}
-              onClick={() => run([t], { instruction: text })}
+              onClick={async () => {
+                if (await run([t], { instruction: text })) clear();
+              }}
             >
               {label}
             </Button>

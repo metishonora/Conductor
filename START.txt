@@ -1,4 +1,4 @@
-﻿Conductor Phase 2.2    Windows 빠른 시작
+﻿Conductor Phase 2.3    Windows 빠른 시작
 
 1. 압축을 풀고 start.py를 실행합니다.
    연결 프로그램이 없으면 압축을 푼 폴더에서 PowerShell을 열고 아래 한 줄을 실행합니다.

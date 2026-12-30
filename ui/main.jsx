@@ -17,6 +17,7 @@ import {
   day,
 } from './common.jsx';
 import { Coordinator } from './coordinator.jsx';
+import { useTaskDrafts } from './taskDrafts.jsx';
 import { Thread } from './thread.jsx';
 import Dialogs from './dialogs.jsx';
 
@@ -136,6 +137,7 @@ function App() {
     [modalError, fail] = useState(''),
     [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(() => (interactive ? kept.get('') : ''));
+  const taskDrafts = useTaskDrafts(interactive ? initial.workspace : null);
   const [skipped, setSkipped] = useState(() => passed.get([]));
   const [toast, notify] = useState(null);
   const [menu, setMenu] = useState(false);
@@ -313,6 +315,9 @@ function App() {
     send,
     run,
     skip,
+    skipped,
+    restore: (key) => setSkipped((v) => v.filter((k) => k !== key)),
+    ...taskDrafts,
     readLocal,
     interactive,
     online,

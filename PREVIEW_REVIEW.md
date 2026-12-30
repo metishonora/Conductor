@@ -1,8 +1,8 @@
-# Phase 2.2 미리보기 사용성 점검
+# Phase 2.3 미리보기 사용성 점검
 
 2026년 12월 30일 · 읽기 전용 미리보기
 
-`Conductor-Phase2.2-preview.zip`을 풀고 Edge 또는 Chrome에서 `Conductor.html`을 연다. 예시 데이터만 사용한다.
+`Conductor-Phase2.3-preview.zip`을 풀고 Edge 또는 Chrome에서 `Conductor.html`을 연다. 예시 데이터만 사용한다.
 
 ## 이번에 확인할 세 가지
 

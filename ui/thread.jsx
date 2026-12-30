@@ -19,6 +19,8 @@ import {
   labels,
   ProfilePicker,
 } from './common.jsx';
+import { ReviewHistory } from './reviewHistory.jsx';
+import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
 import { Composer } from './coordinator.jsx';
 
@@ -83,7 +85,7 @@ function Run({ r }) {
 }
 export function Thread({ t }) {
   const { d, mine, send, run, busy, online, open, interactive } = useApp();
-  const [text, setText] = useState('');
+  const [text, setText, clearText] = useTaskDraft(t, 'instruction', '');
   const [profile, choose] = useState({});
   const state = current(d, t);
   const driver = d.profiles?.models?.find(
@@ -100,7 +102,7 @@ export function Thread({ t }) {
   const stopping = running && d.stopping?.includes(running.id);
   const start = async () => {
     if (await run([t], { instruction: text, profile, fresh: fresh || mustRenew })) {
-      setText('');
+      clearText();
       choose({});
       renew(false);
     }
@@ -153,6 +155,7 @@ export function Thread({ t }) {
                   {x.label}. {x.f?.issue || t.question || t.history[0]?.report?.evidence}
                 </p>
               ))}
+          <ReviewHistory task={t} />
           {t.history.length > 0 && (
             <section>
               <h2>지금까지 한 일</h2>

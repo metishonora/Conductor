@@ -66,6 +66,62 @@ function tools(p, shot) {
   return { dialog, button, click, side, group, task, say, check };
 }
 
+// Phase 2.3: exercise navigation, persistence and the exact registered scope.
+await scene(async ({ p, shot }) => {
+  const { dialog, click, button, side, group, task, say, check } = tools(p, shot);
+  const home = () => side.locator('.home').click();
+  const field = (name) => p.getByRole('textbox', { name, exact: true });
+  const answer = field('답변');
+  const reach = p.getByRole('checkbox', { name: 'WiperCtrl' });
+  await answer.fill('500ms');
+  await field('근거').fill('합성 사양 42쪽');
+  await reach.check();
+  for (let i = 0; i < 4; i++) await p.locator('.later').click();
+  assert.equal(await answer.inputValue(), '500ms');
+  await task('WiperCtrl').click();
+  await field('WiperCtrl에 보낼 지시').fill('와이퍼 확인');
+  await task('LightCtrl').click();
+  assert.equal(await field('LightCtrl에 보낼 지시').inputValue(), '');
+  await task('MirrorCtrl').click();
+  await p.reload();
+  assert.equal(await answer.inputValue(), '500ms');
+  assert.equal(await field('근거').inputValue(), '합성 사양 42쪽');
+  assert.ok(await reach.isChecked());
+  await click('답만 저장');
+  await answer.waitFor({ state: 'hidden' });
+  await task('WiperCtrl').click();
+  assert.equal(await field('WiperCtrl에 보낼 지시').inputValue(), '와이퍼 확인');
+  await task('LightCtrl').click();
+  await click('넘어가기');
+  await group('끝남').getByText('LightCtrl').waitFor();
+  await p.reload();
+  await p.getByText('넘어간 지적 1건').click();
+  assert.match(await p.locator('details[open]').innerText(), /LightCtrl.c:6/);
+  await check('review-history');
+  await p.setViewportSize({ width: 320, height: 710 });
+  await check('review-history-mobile');
+  await click('내 차례로 복원');
+  await button('고치게 하기').waitFor();
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.reload();
+  await group('내 차례').getByText('LightCtrl').waitFor();
+  await home();
+  await say('SignalRx와 LightCtrl 타임아웃 점검 작업을 등록해줘');
+  await click('고치기');
+  await field('기능 이름').fill('통신 진단');
+  await field('목표').fill('경계값 501ms 확인');
+  await click('2개 작업 추가', dialog);
+  await button('2개 실행').waitFor();
+  await p.reload();
+  const proposal = p.locator('.proposal');
+  await proposal.getByText('통신 진단', { exact: true }).waitFor();
+  assert.match(await proposal.innerText(), /경계값 501ms 확인/);
+  assert.equal(await group('시작 전').locator('button').filter({ hasText: '통신 진단' }).count(), 2);
+  await check('registered-plan');
+  await proposal.locator('li').filter({ hasText: '501ms' }).getByRole('button').click();
+  assert.equal(await p.locator('.goal').innerText(), '경계값 501ms 확인');
+});
+
 await scene(async ({ p, shot, root, server }) => {
   const { dialog, button, click, side, group, task, say, check } = tools(p, shot);
   for (const [width, height] of sizes) {
