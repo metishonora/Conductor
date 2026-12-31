@@ -59,8 +59,10 @@ class Workspace(unittest.TestCase):
         return next(t for t in self.desk.state()["tasks"] if t["id"] == key)
 
     def idle(self):
-        b = self.load()
-        return not tickets.waiting(b) and not runner.active(b) and not self.desk.claims
+        # Read the queue and claims together. Completion releases its claim and
+        # records the follow-up review inside a single board transaction.
+        with records.transaction(self.root) as (b, _):
+            return not tickets.waiting(b) and not runner.active(b) and not self.desk.claims
 
 
 class DeskTests(Workspace):

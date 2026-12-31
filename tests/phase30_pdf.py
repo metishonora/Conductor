@@ -25,7 +25,7 @@ def reference(tool, args, file):
     return subprocess.run(command, capture_output=True, check=True, timeout=60).stdout
 
 
-def exercise(root, tool, *, local=False):
+def exercise(root, tool, *, local=False, handoff=False):
     records.init(root, "Beacon", "cli")
     shutil.copytree(BASE / "examples/study/pdf", root / "specs", dirs_exist_ok=True)
     config = root / "config.toml"
@@ -49,6 +49,15 @@ def exercise(root, tool, *, local=False):
             )
         )
         yield "PDF2"
+        if handoff:
+            from phase31 import driver_trial
+
+            original_config = read_text(config)
+            try:
+                driver_trial(root, result["id"])
+            finally:
+                atomic(config, original_config)
+            yield "PDF-HANDOFF"
         (root / "specs/Beacon 1.0.pdf").unlink()
         only = study.run(root, area)
         check(only["comparison"] == "unavailable" and only["pages"] == [0, 7] and not only["changes"])
@@ -61,7 +70,10 @@ if __name__ == "__main__":
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--reference", action="store_true")
     choice.add_argument("--tool", help="pdfcraft-cli executable")
+    parser.add_argument("--handoff", action="store_true", help="Exercise local Node CLI fixtures")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="conductor-pdf-test-") as tmp:
-        for code in exercise(Path(tmp).resolve() / "한글 PDF", opts.tool, local=opts.reference):
+        for code in exercise(
+            Path(tmp).resolve() / "한글 PDF", opts.tool, local=opts.reference, handoff=opts.handoff
+        ):
             print(code, "O", flush=True)

@@ -86,13 +86,14 @@ function prepare(root) {
     if (made.status) throw Error(made.stderr);
   }
 }
-export async function scene(work, { one = false } = {}) {
+export async function scene(work, { one = false, setup } = {}) {
   const tmp = await mkdtemp(join(tmpdir(), 'conductor-21-'));
   const root = join(tmp, '개인 모의 작업');
   let server, browser;
   try {
     await mkdir(join(home, 'test-results'), { recursive: true });
     if (one) prepare(root);
+    if (setup) await setup(root);
     server = await start(root);
     browser = await launch();
     const p = await browser.newPage({

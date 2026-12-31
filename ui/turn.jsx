@@ -58,12 +58,31 @@ export function Reach({ chosen, onChange, held = [], home }) {
 }
 function Question({ t }) {
   const { d, send, run, busy } = useApp();
-  const [draft, update, clear] = useTaskDraft(t, 'question', { answer: '', source: '', chosen: [t.id] });
+  const question = t.pendingQuestions?.[0];
+  const link = question ? { study: t.basis.study, question } : {};
+  const owner = question ? { feature: link.study, id: question } : t;
+  const scope = t.answerTargets || [t.id];
+  const [draft, update, clear] = useTaskDraft(owner, question ? 'study-answer' : 'question', {
+    answer: '',
+    source: '',
+    chosen: scope,
+  });
   const { answer, source, chosen } = draft;
-  const ready = answer.trim() && source.trim() && !busy;
+  const changed = question && chosen.join() !== scope.join();
+  const targets = d.tasks.filter((x) => chosen.includes(x.id));
+  const count = question
+    ? targets.filter((x) => x.pendingQuestions?.length === 1 && !x.missing?.length).length
+    : chosen.length;
+  const ready = answer.trim() && source.trim() && !busy && !changed;
   const save = async (start) => {
-    const targets = d.tasks.filter((x) => chosen.includes(x.id));
-    const next = await send({ action: 'decide', tasks: chosen, stamps: stamp(targets), answer, source });
+    const next = await send({
+      action: 'decide',
+      tasks: chosen,
+      stamps: stamp(targets),
+      answer,
+      source,
+      ...link,
+    });
     if (next) clear();
     if (next && start) await run(next.tasks.filter((x) => chosen.includes(x.id) && canRun(next, x)));
   };
@@ -89,17 +108,33 @@ function Question({ t }) {
             value={source}
             onChange={(e) => update({ ...draft, source: e.target.value })}
           />
-          <Reach
-            chosen={chosen}
-            onChange={(ids) => update({ ...draft, chosen: ids })}
-            held={[t.id]}
-            home={areaOf(d, t)}
-          />
+          {question ? (
+            <>
+              <p className="basis">
+                {d.tasks
+                  .filter((x) => scope.includes(x.id))
+                  .map((x) => x.id + ' · ' + x.files.map((file) => x.module + '/' + file).join(', '))
+                  .join(' / ')}
+              </p>
+              {changed && (
+                <Button onClick={() => update({ ...draft, chosen: scope })}>바뀐 대상 확인</Button>
+              )}
+            </>
+          ) : (
+            <Reach
+              chosen={chosen}
+              onChange={(ids) => update({ ...draft, chosen: ids })}
+              held={[t.id]}
+              home={areaOf(d, t)}
+            />
+          )}
           <div className="acts">
-            <Button kind="primary" disabled={!ready} onClick={() => save(true)}>
-              {chosen.length > 1 ? '답하고 ' + chosen.length + '개 실행' : '답하고 실행'}
-            </Button>
-            <Button disabled={!ready} onClick={() => save(false)}>
+            {count > 0 && (
+              <Button kind="primary" disabled={!ready} onClick={() => save(true)}>
+                {count > 1 || chosen.length > 1 ? '답하고 ' + count + '개 실행' : '답하고 실행'}
+              </Button>
+            )}
+            <Button kind={count ? undefined : 'primary'} disabled={!ready} onClick={() => save(false)}>
               답만 저장
             </Button>
           </div>
@@ -218,6 +253,13 @@ function Body({ turn }) {
             다시 리뷰
           </Button>
         </div>
+      </>
+    );
+  if (t.sourceChanged && ['unreadable', 'changed'].includes(kind))
+    return (
+      <>
+        <h2>분석한 사양이 바뀌었어요.</h2>
+        <p className="basis">현재 사양을 다시 분석한 뒤 작업을 배정하세요.</p>
       </>
     );
   if (kind === 'unreadable')

@@ -325,7 +325,7 @@ export function Composer({
   );
 }
 export function Coordinator({ area }) {
-  const { d, said, setSaid, send, open, go, busy, online, interactive, mine: everyone } = useApp();
+  const { d, said, setSaid, send, open, go, busy, online, interactive, inbox: everyone } = useApp();
   const scroll = useRef(null);
   const mine = everyone.filter((x) => areaOf(d, x.t) === area);
   const threads = threadsOf(d, area);

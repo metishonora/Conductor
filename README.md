@@ -1,12 +1,23 @@
-# Conductor Phase 3.0
+# Conductor Phase 3.1
 
-**[사양 분석과 질의](PHASE30.md)** · `python -BS tests/phase30.py`로 합성 사양을 확인하세요. `python conductor.py study --sample`은 빈 `demo-study`에 5개 모듈의 분석 문서를 만듭니다. 기존 사양의 코디네이터와 구현 대화를 그대로 사용할 수 있습니다.
+**[3.1 답변 전달과 요구사항 추적](PHASE31.md)** · [3.0 사양 분석과 질의](PHASE30.md) · [2.4 Windows 안정화](PHASE24.md)
+
+Windows에서 `python -BS tests/phase31.py --all`로 세 단계의 합성 점검을 한 번에 실행하세요. 실제 모델이나 기존 작업 폴더를 사용하지 않습니다.
+
+```bash
+python conductor.py assign --sample
+python conductor.py -w demo-trace serve
+```
+
+처음 한 번 빈 `demo-trace`에 Beacon 사양과 구현 작업 5개를 준비합니다. SignalRx의 Q001을 열어 영향을 받는 두 작업을 확인하고 **답만 저장**을 누르세요. LightCtrl에도 같은 답변이 전달됩니다. `python conductor.py -w demo-trace trace RX-030`으로 원문부터 결정과 작업까지 확인하세요.
+
+분석만 확인하려면 `python conductor.py study --sample`로 빈 `demo-study`에 두 버전의 분석 문서를 만드세요.
 
 브라우저에서 원하는 변경을 말하고 모듈별 제안을 수정한 뒤 등록하세요. 등록한 작업은 별도로 실행합니다. 진행 상황과 코드 리뷰, 결정 기록이 같은 작업 폴더에 남습니다.
 
 [2.4 동작과 화면 연결](PHASE24.md) · [개발 환경](DEVELOPMENT.md) · [구현 근거](IMPLEMENTATION_RATIONALE.md) · [사용성 점검](PREVIEW_REVIEW.md)
 
-## 2.4에서 먼저 확인할 것
+## 2.4만 확인할 때
 
 Windows에서는 먼저 `python -BS tests/windows.py`를 실행하세요. 한글 인수, 개별 중지, 파일 잠금, 재시작과 아래 9개 시나리오를 함께 확인합니다. [항목별 판정](PHASE24.md#windows-점검)을 참고하세요.
 

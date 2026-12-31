@@ -61,6 +61,7 @@ def stamp(root, b, ds, task, data=None):
         [
             task,
             previous and previous["id"],
+            *([previous and previous["state"]] if task.get("basis") else []),
             current_decisions(ds, task),
             version(data if data is not None else snapshots(root, paths(task), True)),
         ]

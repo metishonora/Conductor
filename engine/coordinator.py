@@ -141,7 +141,9 @@ def context(root, b, ds, msg):
     continuing = bool(previous and previous[-1].get("awaiting_plan")) and not re.search(
         r"취소|그만|진행 상황|현황|실행해|리뷰해", current["text"]
     )
-    analysis = study.context(root, b, area, {t["module"] for t in tasks} if ids else None)
+    analysis = study.context(
+        root, b, area, {t["module"] for t in tasks} if ids else None, task_ids=ids, decisions=ds
+    )
     changes = None if analysis and ids else specs.for_coordinator(root, b, area, current["text"])
     return {
         "project": b["project"],

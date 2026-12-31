@@ -402,7 +402,9 @@ def candidates(table, mapping, model, unsure, drawings):
         if len(row["texts"]) > 1:
             options = list(
                 dict.fromkeys(
-                    re.findall(r"\d+(?:\.\d+)?\s*(?:ms|mV|s|V|%|km/h)\b", " ".join(row["texts"]))
+                    re.findall(
+                        r"\d+(?:\.\d+)?\s*(?:ms|mV|s|V|%|km/h)(?![A-Za-z])", " ".join(row["texts"])
+                    )
                 )
             )
             choice = " / ".join(options[:5])
@@ -414,9 +416,17 @@ def candidates(table, mapping, model, unsure, drawings):
                 "conflict",
             )
         elif UNRESOLVED.search(row["texts"][0]):
+            unit = re.search(
+                r"(?:TBD|TBC|미정)\s*(ms|s|mV|V|km/h|%)(?![A-Za-z])", row["texts"][0], re.IGNORECASE
+            )
+            prompt = (
+                f"{title}에 적용할 값은 몇 {unit[1]}인가요?"
+                if unit
+                else f"{title}의 미정 조건을 확정해 주세요."
+            )
             add(
                 [key],
-                f"{title}의 미정 조건을 확정해 주세요.",
+                prompt,
                 row["texts"][0][:500],
                 row["kind"] != "note",
                 "missing",

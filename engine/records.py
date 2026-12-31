@@ -178,20 +178,26 @@ def add_plan(root, b, plan):
 
 
 def decisions_for(ds, t):
-    return [d for d in ds if t["id"] in d["tasks"]]
+    from .basis import applies
+
+    return [d for d in ds if applies(d, t)]
 
 
-def decide(root, b, ds, key, answer, source, targets, replaces=None):
+def decide(root, b, ds, key, answer, source, targets, replaces=None, *, link=None):
     tag(key)
     require(all(d["id"] != key for d in ds), "결정 번호가 이미 있습니다.")
     require(
-        targets and set(targets) <= {t["id"] for t in b["tasks"]} and len(set(targets)) == len(targets),
+        isinstance(targets, list)
+        and (targets or link is not None)
+        and set(targets) <= {t["id"] for t in b["tasks"]}
+        and len(set(targets)) == len(targets),
         "확인한 영향 작업 ID를 중복 없이 지정하세요.",
     )
     if replaces:
         old = next((d for d in ds if d["id"] == replaces), None)
         require(
             old
+            and old.get("link") == link
             and set(old["tasks"]) <= set(targets)
             and not any(d["replaces"] == replaces for d in ds),
             "대체할 최신 결정과 기존 영향 범위를 확인하세요.",
@@ -202,6 +208,7 @@ def decide(root, b, ds, key, answer, source, targets, replaces=None):
             "answer": label(answer),
             "source": label(source),
             "tasks": targets,
+            **({"link": link} if link is not None else {}),
             "replaces": replaces,
             "time": now(),
         }
@@ -224,8 +231,15 @@ def needs_files(b, task):
 
 
 def status(root, b, ds, task):
+    from . import basis
+
     run = latest(b, task)
     active = current_decisions(ds, task)
+    if task.get("basis") and (not run or run["state"] != "running"):
+        if basis.stale(root, b, task):
+            return "changed" if run else "unreadable"
+        if basis.pending(ds, task):
+            return "question"
     if not run and task["question"] and not active:
         return "question"
     if (
@@ -265,9 +279,7 @@ def write_report(root, run, payload):
 def get_report(root, run):
     data = from_md(reportfile(root, run))
     require(
-        isinstance(data, dict)
-        and data.get("run") == run["id"]
-        and isinstance(data.get("report"), dict),
+        isinstance(data, dict) and data.get("run") == run["id"] and isinstance(data.get("report"), dict),
         run["id"] + " 결과 읽을 수 없음",
     )
     require(digest(data["report"]) == run.get("report_hash"), run["id"] + " 결과 내용 불일치")
@@ -418,13 +430,16 @@ def load(root):
         label(d["source"])
         require(
             isinstance(d["tasks"], list)
-            and d["tasks"]
+            and (d["tasks"] or d.get("link"))
             and set(d["tasks"]) <= {t["id"] for t in b["tasks"]},
             "결정의 작업 번호를 확인하세요.",
         )
     for t in b["tasks"]:
         require(
-            t == normalize({k: v for k, v in t.items() if k != "feature"}, tag(t["feature"])),
+            {k: v for k, v in t.items() if k != "basis"}
+            == normalize(
+                {k: v for k, v in t.items() if k not in ("feature", "basis")}, tag(t["feature"])
+            ),
             "작업 형식 오류",
         )
         require(t["feature"] in [f["id"] for f in b["features"]], "기능 ID가 일치하지 않습니다.")
@@ -480,8 +495,10 @@ def load(root):
             "실행 상태를 읽을 수 없습니다.",
         )
         by_id[r["id"]] = r
+    from .basis import check_board
     from .tickets import validate
 
+    check_board(b, ds)
     validate(b)
     return b, ds
 
@@ -495,9 +512,7 @@ def transaction(root):
     require(
         (root / "BOARD.md").is_file()
         or (
-            (root / "DECISIONS.md").is_file()
-            and (root / ".locks").is_dir()
-            and (root / "work").is_dir()
+            (root / "DECISIONS.md").is_file() and (root / ".locks").is_dir() and (root / "work").is_dir()
         ),
         "작업 공간을 찾을 수 없습니다. init 또는 demo부터 실행하세요.",
     )

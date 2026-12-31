@@ -22,6 +22,7 @@ export const day = (v) =>
 export const jobOf = (d, t) => d.jobs?.find((j) => j.task === t.id && j.state === 'queued');
 export const current = (d, t) => (jobOf(d, t) ? 'queued' : t.state);
 export const canRun = (d, t) =>
+  !t.sourceChanged &&
   !['running', 'queued', 'question', 'unreadable', 'missing'].includes(current(d, t));
 export const stamp = (tasks) => Object.fromEntries(tasks.map((t) => [t.id, t.stamp]));
 export const ids = (tasks) => tasks.map((t) => t.id);
@@ -118,6 +119,18 @@ export function turns(d, skipped = []) {
     }
   }
   return list.sort((a, b) => a.rank - b.rank);
+}
+
+// A shared question needs one answer, even though every affected thread waits for it.
+export function distinctTurns(list) {
+  const seen = new Set();
+  return list.filter(({ kind, t }) => {
+    if (kind !== 'question' || !t.pendingQuestions?.length) return true;
+    const key = t.basis.study + ':' + t.pendingQuestions[0];
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function Button({ kind = '', className = '', children, ...props }) {

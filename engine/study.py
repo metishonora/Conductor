@@ -382,19 +382,39 @@ def inspect(root, body):
     return {**data, "stale": stale}
 
 
-def context(root, board, area, modules=None):
+def context(root, board, area, modules=None, *, task_ids=None, decisions=()):
     """A bounded view for one coordinator. Leave historical and unrelated quotes on disk."""
     if not area:
         return None
-    row = find(board, area=area)
+    bindings = [
+        task["basis"]
+        for task in board["tasks"]
+        if task_ids and task["id"] in task_ids and task.get("basis")
+    ]
+    pinned = {ref["study"] for ref in bindings}
+    if len(pinned) > 1:
+        return {"stale": True, "mixed": True}
+    row = find(board, area=area, key=next(iter(pinned), None))
     if not row:
         return None
     if not current(root, board, row):
         return {"id": row["id"], "stale": True}
     data = load(root, board, row["id"], area=area)
+    from . import basis
+
+    basis.verify(data, board["tasks"], decisions)
     selected = set(modules) if modules is not None else {m["name"] for m in data["modules"]}
     items = [r for r in data["requirements"] if selected.intersection(r["modules"])]
     questions = [q for q in data["questions"] if selected.intersection(q["modules"])]
+    if bindings:
+        allowed = {key for ref in bindings for key in ref["requirements"]}
+        items = [r for r in items if r["id"] in allowed]
+        questions = [q for q in questions if allowed.intersection(q["requirements"])]
+    answers = {
+        d["link"]["question"]: {k: d[k] for k in ("id", "answer", "source")}
+        for d in decisions
+        if d.get("link", {}).get("study") == row["id"]
+    }
     focused = {
         "id": data["id"],
         "to": data["to"],
@@ -408,6 +428,8 @@ def context(root, board, area, modules=None):
     }
     remaining = specs.BUDGET
     for q in questions:
+        if q["id"] in answers:
+            q = {**q, "decision": answers[q["id"]]}
         size = len(encode(q))
         if size <= remaining:
             focused["questions"].append(q)
@@ -475,7 +497,9 @@ def explain(data, text, mentioned):
     if "질의" in text or "질문" in text:
         for q in data["questions"]:
             if set(names).intersection(q["modules"]):
-                lines.append(q["id"] + " · " + q["question"])
+                decision = q.get("decision")
+                state = decision["id"] + " 확정 · " + decision["answer"] if decision else q["question"]
+                lines.append(q["id"] + " · " + state)
     else:
         request = [r["id"] for r in data["requirements"] if mentioned(r["id"])]
         kinds = {"role", "input", "output", "state"} if len(names) == 1 else {"role"}
@@ -487,12 +511,18 @@ def explain(data, text, mentioned):
                 item["change"] in ("same", "unknown") if "변경" in text else item["kind"] not in kinds
             ):
                 continue
+            kind = requirements.KINDS[item["kind"]]
+            if len(names) > 1 or item["module"] not in names:
+                kind = f"{item['module']} · " + kind
             lines.append(
-                f"{item['module']} · {item['id']} · {item['page']}쪽 · "
+                f"{kind} · "
                 + (item["summary"] or " / ".join(item["texts"]))[:160]
+                + f" ({item['id']}, {item['page']}쪽)"
             )
     if len(lines) == 1:
         lines.append("해당 범위에서 확인한 항목이 없어요.")
-    if len(lines) > 10 or data["omitted"] or data["unassigned"]:
+    if len(lines) > 10 or data["omitted"]:
         lines = lines[:10] + ["일부 항목만 표시했어요. 원문과 분석 기록을 확인하세요."]
+    elif data["unassigned"] and len(names) != 1:
+        lines.append(f"미분류 원문 {data['unassigned']}건이 있어요.")
     return "\n".join(lines)[:1950]

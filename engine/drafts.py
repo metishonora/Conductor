@@ -6,7 +6,7 @@ import hashlib
 from contextlib import ExitStack
 from difflib import unified_diff
 
-from . import publication, records, runner, staging, tickets
+from . import basis, publication, records, runner, staging, tickets
 from .common import Problem, digest, require, snapshots, tag
 
 
@@ -74,6 +74,11 @@ def inspect(root, b, ds, rid):
     current = snapshots(root, records.paths(t), True)
     proposed = {**current, **saved}
     reason = eligibility(b, ds, row, t, current, proposed)
+    if not reason and t.get("basis"):
+        try:
+            basis.assert_ready(root, b, ds, t)
+        except (OSError, Problem):
+            reason = "사양을 다시 확인한 뒤 현재 조건으로 실행하세요."
     if not previewable(current, saved):
         reason = reason or "화면에 전체 차이를 표시할 수 없어 적용을 보류합니다."
     stamp = digest([row["id"], tickets.stamp(root, b, ds, t, current), staging.hashes(saved)])
@@ -125,6 +130,7 @@ def apply(root, b, ds, rid, expected):
             role=t["role"],
             feature=t["feature"],
             manual=True,
+            **({"basis": t["basis"]} if t.get("basis") else {}),
             decisions=row["decisions"],
             before=staging.hashes(current),
             draft_from=rid,
