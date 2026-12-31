@@ -7,17 +7,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import launch
+from . import launch, progress
 from .common import BASE, LEVELS, Problem, decode, encode, label, read_text, require
 from .process import failure, invoke, log_file, stop_file
 from .records import current_decisions
 
 WORK_CONTRACT = {
     "state": "done | blocked",
-    "summary": "한 줄 결과",
+    "summary": "한 줄 결과. blocked이면 진행할 수 없는 구체적인 이유",
     "verification": "passed | failed | unverified",
     "evidence": "검증한 방법과 구체적 근거. 미검증이면 이유",
-    "remaining": "남은 일 또는 필요한 질문. 없으면 없음",
+    "remaining": "남은 일 또는 사용자가 결정할 질문. 없으면 없음",
     "attempts": "실패한 접근 또는 없음",
 }
 REVIEW_CONTRACT = {
@@ -423,7 +423,10 @@ def call(root, settings, mode, run, packet, previous, simulation=None):
                 stdin = stream_input(stdin)
         cwd = Path(tmp) if is_review else run.get("_cwd", root / "work" / run["module"])
         try:
-            output = invoke(exe, cwd, stdin, settings.timeout, stop_file(root, run["id"]), log)
+            with progress.capture(root, run) as on_line:
+                output = invoke(
+                    exe, cwd, stdin, settings.timeout, stop_file(root, run["id"]), log, on_line=on_line
+                )
             try:
                 sid, report, observed = parse_output(
                     output.decode("utf-8-sig"), profile["driver"], previous

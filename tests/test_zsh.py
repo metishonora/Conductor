@@ -530,17 +530,21 @@ codex() { print -rl -- "$@"; cat; }
             result = runner.run_one(self.root, key, live=True, redo=True, overrides={"effort": "low"})
             self.assertEqual(result["state"], "done", result)
         rows = records.load(self.root)[0]["runs"]
-        self.assertEqual(
-            [r["role"] for r in rows], ["implementation"] * 2 + ["review"] + ["implementation"] * 2
-        )
-        self.assertEqual([r["resumed"] for r in rows], [False, False, False, True, True])
+        self.assertEqual(len(rows), 6)
+        for module in ("SignalRx", "LightCtrl"):
+            self.assertEqual(
+                [r["role"] for r in rows if r["module"] == module],
+                ["implementation", "review", "implementation"],
+            )
+        self.assertEqual([r["task"] for r in rows[-2:]], ["T02", "T01"])
+        self.assertEqual([r["resumed"] for r in rows], [False, False, False, False, True, True])
         self.assertEqual(
             {k: v["id"] for k, v in before.items()},
             {k: v["id"] for k, v in records.sessions(self.root).items()},
         )
         trace = read_text(self.trace)
         self.assertEqual(trace.count('model_reasoning_effort="low"'), 2)
-        self.assertEqual(trace.count("memories.use_memories=false"), 1)
+        self.assertEqual(trace.count("memories.use_memories=false"), 2)
         self.assertNotIn("--last", trace)
         self.assertFalse((self.root / "logs").exists())
 

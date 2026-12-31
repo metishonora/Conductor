@@ -181,7 +181,11 @@ await scene(
     await task('SignalRx').click();
     await click('고치게 하기');
     await group('진행 중').getByText('SignalRx').waitFor();
-    await p.getByText('진행하지 못하고 멈췄어요.').waitFor({ timeout: 12000 });
+    await p
+      .locator('.turn')
+      .getByText('생성 영역이라 경계 조건을 직접 수정할 수 없어요.')
+      .waitFor({ timeout: 12000 });
+    await p.locator('.turn .basis').filter({ hasText: '생성 원본의 조건' }).waitFor();
 
     // A proposal adds tasks without running them.
     await side.locator('.home').click();
@@ -340,6 +344,7 @@ await scene(async ({ p, shot, root }) => {
   assert.equal(await p.locator('.map').count(), 2);
   await check('areas-board');
   await lead('Light').click();
+  await task('SignalRx').waitFor();
   assert.equal(await side.locator('.tree button').count(), 2);
   await tell('Light', 'Light에만 쓰던 말');
   await lead('Body').click();
@@ -450,6 +455,38 @@ await scene(async ({ p, shot }) => {
   await click('변경점 찾기');
   await p.locator('.changes ins').getByText('OFF로 둔다').waitFor();
 });
+// A live run tells what it is doing, how long, and when it has gone quiet.
+await scene(async ({ p, errors }) => {
+  let still = 5;
+  await p.route('**/api/state', async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers['if-none-match'];
+    const res = await route.fetch({ headers });
+    const d = await res.json();
+    const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+    const t = d.tasks.find((x) => x.module === 'DoorLock');
+    t.state = 'running';
+    Object.assign(t.history[0], {
+      state: 'running',
+      report: null,
+      ended: null,
+      started: ago(12.5),
+      events: [{ seq: 1, kind: 'command_started', time: ago(still) }],
+    });
+    await route.fulfill({ response: res, json: d });
+  });
+  await p.reload();
+  await p.locator('.side .tree button', { hasText: 'DoorLock' }).or(p.getByRole('button', { name: 'Body' })).first().click();
+  await p.locator('.tree button', { hasText: 'DoorLock' }).click();
+  const line = p.locator('.working');
+  await line.getByText('5분 동안 새 움직임이 없어요.').waitFor();
+  assert.match(await line.innerText(), /명령을 실행하고 있어요\. 12분째/);
+  await p.screenshot({ path: join(home, 'test-results', 'working.png') });
+  still = 0;
+  await line.getByText('새 움직임이 없어요.').waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+});
+
 console.log(
   'PASS: answer, stop, fix, skip, propose, guides, briefs, board, restart, draft, manual edit, new module, several coordinators, changes, ' +
     audits +

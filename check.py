@@ -63,11 +63,12 @@ def offline(root):
     yield "P2"
 
     cli(root, "run", "F01", "--task", "T01", "--redo", "--effort", "high")
-    check(not any(r["role"] == "review" for r in records.load(root)[0]["runs"]))
+    check([r["module"] for r in records.load(root)[0]["runs"] if r["role"] == "review"] == ["SignalRx"])
     cli(root, "run", "F01", "--task", "T02")
     b, ds = records.load(root)
     view = dashboard.build_model(root, b, ds)
-    check(len(view["reviews"]) == 1 and len(view["reviews"][0]["report"]["findings"]) == 2)
+    check([r["review_tasks"] for r in view["reviews"]] == [["T02"], ["T01"]])
+    check(all(len(r["report"]["findings"]) == 1 for r in view["reviews"]))
     check(len(records.sessions(root)) == 2 and (root / "Conductor.html").is_file())
     yield "P3"
 
@@ -78,7 +79,7 @@ def offline(root):
     check(all(r["resumed"] for r in b["runs"][-2:]))
     check(all(entry["id"] == records.sessions(root)[key]["id"] for key, entry in sessions.items()))
     check(b["runs"][-1]["requested"]["effort"] == "medium")
-    check(len(dashboard.build_model(root, b, ds)["reviews"]) == 1)
+    check(len(dashboard.build_model(root, b, ds)["reviews"]) == 2)
     yield "P4"
 
     file = root / "work/SignalRx/SignalRx.c"
@@ -87,7 +88,7 @@ def offline(root):
     cli(root, "review", "--files", "SignalRx/SignalRx.c")
     view = dashboard.build_model(root, *records.load(root))
     check(view["tasks"][0]["state"] == "changed")
-    check(not view["reviews"][0]["report"]["findings"] and view["reviews"][1]["stale"])
+    check(not view["reviews"][0]["report"]["findings"] and view["reviews"][2]["stale"])
     yield "P5"
 
     with Desk(root, delay=0.05) as desk, Console(desk, 0) as server:

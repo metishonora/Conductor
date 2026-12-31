@@ -63,10 +63,11 @@ export const reviewing = (d, t) => d.reviews.some((r) => r.state === 'running' &
 export const freshReviews = (d) =>
   d.reviews.filter(
     (r, i, a) =>
-      !r.stale &&
-      a.findIndex(
-        (x) => !x.stale && x.feature === r.feature && x.files.join('\n') === r.files.join('\n'),
-      ) === i,
+      r.current ??
+      (!r.stale &&
+        a.findIndex(
+          (x) => !x.stale && x.feature === r.feature && x.files.join('\n') === r.files.join('\n'),
+        ) === i),
   );
 
 export const reviewOf = (d, t) =>

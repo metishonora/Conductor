@@ -291,6 +291,15 @@ class PdfTests(Workspace):
         found = self.read()["items"]
         self.assertEqual([(i["kind"], i["heading"], i["page"]) for i in found], [("figure", text[0], 1)])
 
+    def test_the_check_for_a_company_computer_builds_readable_books(self):
+        import pdf_check
+
+        raw = pdf_check.sample(True)
+        start = int(raw.rsplit(b"startxref\n", 1)[1].split()[0])
+        self.assertTrue(raw[start:].startswith(b"xref"))
+        for i, at in enumerate(raw[start:].split(b"\n")[3:13], 1):
+            self.assertTrue(raw[int(at.split()[0]) :].startswith(b"%d 0 obj" % i))
+
     def test_text_without_a_position_is_reported(self):
         self.add("2.3", Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다."))
         self.add("2.4", Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다."))

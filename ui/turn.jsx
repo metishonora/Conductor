@@ -255,8 +255,12 @@ function Body({ turn }) {
     return (
       <Retry
         t={t}
-        title="진행하지 못하고 멈췄어요."
-        basis={last?.report?.remaining}
+        title={t.blocker || last?.report?.summary || '원인 미확인'}
+        basis={
+          last?.report?.remaining !== t.blocker && last?.report?.remaining !== '없음'
+            ? last?.report?.remaining
+            : undefined
+        }
         label="지시하고 실행"
       />
     );

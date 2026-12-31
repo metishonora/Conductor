@@ -348,6 +348,42 @@ def validate_artifacts(row, task, by_id):
         )
 
 
+def validate_review(row, index):
+    """Check the stored linkage before it can influence a dispatch or a correction."""
+    require(
+        isinstance(row["files"], list) and row["files"] and type(row["automatic"]) is bool,
+        "리뷰 형식을 확인하세요.",
+    )
+    modules = set()
+    for path in row["files"]:
+        mod, _, file = path.partition("/")
+        modules.add(tag(mod))
+        relative(file)
+    require(row["modules"] == sorted(modules), "리뷰 대상 모듈을 확인하세요.")
+    scope = row.get("review_scope")
+    if scope is not None:
+        require(
+            (scope == "module" and len(modules) == 1)
+            or (scope == "legacy" and len(modules) > 1)
+            or (scope == "integration" and len(modules) > 1 and not row["automatic"]),
+            "리뷰 범위와 대상 모듈이 다릅니다.",
+        )
+    targets = row.get("review_tasks")
+    if targets is not None:
+        require(
+            isinstance(targets, list)
+            and targets
+            and len(targets) == len(set(targets))
+            and all(
+                key in index
+                and row.get("feature") in (None, index[key]["feature"])
+                and (scope is None or set(paths(index[key])).intersection(row["files"]))
+                for key in targets
+            ),
+            "리뷰 대상 작업을 확인하세요.",
+        )
+
+
 def load(root):
     b = from_md(root / "BOARD.md")
     ds = from_md(root / "DECISIONS.md")
@@ -393,7 +429,7 @@ def load(root):
         )
         require(t["feature"] in [f["id"] for f in b["features"]], "기능 ID가 일치하지 않습니다.")
     index = {t["id"]: t for t in b["tasks"]}
-    by_id = {r["id"]: r for r in b["runs"]}
+    by_id = {}
     for r in b["runs"]:
         label(r["started"])
         if r["ended"] is not None:
@@ -405,14 +441,7 @@ def load(root):
             "요청 설정을 확인하세요.",
         )
         if r["role"] == "review":
-            require(
-                isinstance(r["files"], list) and r["files"] and type(r["automatic"]) is bool,
-                "리뷰 형식을 확인하세요.",
-            )
-            for path in r["files"]:
-                mod, _, file = path.partition("/")
-                tag(mod)
-                relative(file)
+            validate_review(r, index)
             label(r["version"])
             label(r["module"])
         else:
@@ -426,6 +455,23 @@ def load(root):
                 and set(r["decisions"]) <= seen,
                 "작업과 실행 기록이 일치하지 않습니다.",
             )
+            if "brief" in r:
+                brief = r["brief"]
+                require(isinstance(brief, dict), "요청 요약을 확인하세요.")
+                for key in ("goal", "accept", "source"):
+                    label(brief[key], key)
+                for key in ("files", "context"):
+                    require(isinstance(brief[key], list), "요청 파일 목록을 확인하세요.")
+                    for name in brief[key]:
+                        relative(name)
+            if r.get("handoff_from") is not None:
+                previous = by_id.get(r["handoff_from"])
+                require(
+                    previous
+                    and previous.get("task") == t["id"]
+                    and previous["state"] in ("done", "blocked"),
+                    "작업 인계 기록을 확인하세요.",
+                )
             validate_artifacts(r, t, by_id)
             if r["state"] in ("done", "blocked"):
                 label(r["version"])
@@ -433,6 +479,7 @@ def load(root):
             r.get("state") in ("running", "done", "failed", "blocked", "interrupted", "stopped"),
             "실행 상태를 읽을 수 없습니다.",
         )
+        by_id[r["id"]] = r
     from .tickets import validate
 
     validate(b)

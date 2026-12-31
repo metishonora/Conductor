@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import secrets
@@ -9,6 +10,7 @@ import signal
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -99,9 +101,13 @@ def failure(path, reason, code=None):
 
 def terminate(proc):
     """Never kill a PID read from a record. Only target this child's process group."""
-    if proc.poll() is not None:
+    # On POSIX the group leader can exit before its children close the pipes.
+    # Do not reap it (and release its PID) before signalling its own group.
+    if proc.returncode is not None:
         return
     if os.name == "nt":
+        if proc.poll() is not None:
+            return
         path = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
         try:
             subprocess.run(
@@ -174,7 +180,65 @@ def encode_bridge_args(exe):
     return [*exe[:6], "--encoded", str(len(args)), *("x" + quote(arg, safe="") for arg in args)]
 
 
-def invoke(exe, cwd, stdin, timeout, marker, log):
+def _stream(proc, payload, token, on_line):
+    """Drain all three pipes concurrently, including on Windows.
+
+    Framing here only selects tentative status events. Keep the original bytes
+    for bridge_payload() and the complete final response validator.
+    """
+
+    def feed():
+        try:
+            with proc.stdin:
+                proc.stdin.write(payload)
+        except BrokenPipeError:
+            pass  # A child may exit without consuming its entire input.
+        except OSError as exc:
+            if os.name != "nt" or exc.errno != errno.EINVAL:
+                raise
+
+    def drain_stderr():
+        # The classifier uses only the first 4 KiB and last 12 KiB.
+        head = tail = b""
+        for chunk in iter(lambda: proc.stderr.read1(65536), b""):
+            if len(head) < 4096:
+                head = (head + chunk)[:4096]
+            tail = (tail + chunk)[-12288:]
+        return head + tail
+
+    begin = f"conductor:{token}:begin".encode("ascii") if token else None
+    end = f"conductor:{token}:end".encode("ascii") if token else None
+    inside = not token
+    closed = False
+    output = bytearray()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writer = pool.submit(feed)
+        reader = pool.submit(drain_stderr)
+        try:
+            for line in proc.stdout:
+                output.extend(line)
+                if closed:
+                    continue
+                if not inside:
+                    _, marker, line = line.partition(begin)
+                    if not marker:
+                        continue
+                    inside = True
+                if end and end in line:
+                    line = line.partition(end)[0]
+                    closed = True
+                if line:
+                    on_line(line)
+            writer.result()
+            stderr = reader.result()
+            proc.wait()
+        except BaseException:
+            terminate(proc)
+            raise
+    return bytes(output), stderr
+
+
+def invoke(exe, cwd, stdin, timeout, marker, log, *, on_line=None):
     """Keep stdin/stdout as pipes. A watcher can stop even a CLI not consuming stdin."""
     require(not marker.exists(), "작업을 시작하기 전에 중지했습니다.")
     flags = (
@@ -219,7 +283,11 @@ def invoke(exe, cwd, stdin, timeout, marker, log):
     watcher.start()
     with proc:
         try:
-            output, stderr = proc.communicate(input=stdin.encode("utf-8"))
+            payload = stdin.encode("utf-8")
+            if on_line is None:
+                output, stderr = proc.communicate(input=payload)
+            else:
+                output, stderr = _stream(proc, payload, token, on_line)
         except BaseException:
             terminate(proc)
             raise

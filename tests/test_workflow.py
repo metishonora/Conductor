@@ -63,7 +63,7 @@ class Workspace(unittest.TestCase):
         self.assertEqual(cfg.resolve("analysis", "SignalRx", {"model": "sol"})["effort"], "low")
         runner.run(self.root, "F01", tid="T01", overrides={"effort": "high"})
         runner.run(self.root, "F01", tid="T01", redo=True)
-        initial, next_run = self.runs()
+        initial, next_run = [r for r in self.runs() if r.get("task") == "T01"]
         self.assertEqual([r["requested"]["effort"] for r in (initial, next_run)], ["high", "low"])
         self.assertTrue(next_run["resumed"])
         self.assertEqual(next_run["observed"]["effort"], "low")
@@ -76,36 +76,44 @@ class Workspace(unittest.TestCase):
             call.assert_not_called()
         self.assertEqual(self.runs(), [])
 
-    def test_out_of_order_and_single_auto_review(self):
+    def test_out_of_order_and_early_module_review(self):
         # Rendezvous at the process boundary. Fail if the scheduler serializes work,
         # independently of the order in which the OS grants file locks.
         barrier = threading.Barrier(2, timeout=5)
+        review_started = threading.Event()
         real = agents.call
 
         def sync(*args):
-            if args[3]["role"] != "review":
+            row = args[3]
+            if row["role"] != "review":
                 barrier.wait()
+                if row["module"] == "SignalRx":
+                    self.assertTrue(review_started.wait(6))
+            elif row["module"] == "LightCtrl":
+                review_started.set()
             return real(*args)
 
         with patch("engine.agents.call", side_effect=sync):
-            out = runner.run(
-                self.root, "F01", simulations={"T01": {"delay": 0.6}, "T02": {"delay": 0.02}}
-            )
+            out = runner.run(self.root, "F01")
         self.assertEqual([r["module"] for r in out[:2]], ["LightCtrl", "SignalRx"])
-        by_module = {r["module"]: r for r in self.runs()}
+        by_module = {r["module"]: r for r in self.runs() if r["role"] == "implementation"}
         a, b = by_module["SignalRx"], by_module["LightCtrl"]
         self.assertLess(max(a["started"], b["started"]), min(a["ended"], b["ended"]))
         self.assertIn("타임아웃", records.get_report(self.root, a)["summary"])
         self.assertIn("조명", records.get_report(self.root, b)["summary"])
-        review = self.runs()[-1]
-        self.assertGreaterEqual(review["started"], max(a["ended"], b["ended"]))
-        self.assertEqual(len(records.get_report(self.root, review)["findings"]), 2)
+        reviews = {r["module"]: r for r in self.view()["reviews"]}
+        self.assertEqual(set(reviews), {"SignalRx", "LightCtrl"})
+        self.assertLess(reviews["LightCtrl"]["started"], a["ended"])
+        for module, r in reviews.items():
+            self.assertGreaterEqual(r["started"], by_module[module]["ended"])
+            self.assertEqual(r["review_tasks"], [by_module[module]["task"]])
+            self.assertEqual(len(r["report"]["findings"]), 1)
         self.assertEqual(runner.run(self.root, "F01"), [])
-        self.assertEqual(len(self.runs()), 3)
+        self.assertEqual(len(self.runs()), 4)
 
     def test_manual_review_midway_isolated_and_unrelated_history_not_sent(self):
         runner.run(self.root, "F01", tid="T01")
-        self.assertEqual(len(self.runs()), 1)
+        self.assertEqual(len(self.runs()), 2)
         before = read_text(self.root / "sessions.json")
         with patch("engine.agents.call", wraps=agents.call) as model:
             runner.review(self.root, files=["LightCtrl/LightCtrl.c"], overrides={"effort": "medium"})
@@ -121,25 +129,28 @@ class Workspace(unittest.TestCase):
         self.assertEqual(before, read_text(self.root / "sessions.json"))
         self.assertEqual(self.view()["tasks"][1]["state"], "ready")
         runner.run(self.root, "F01", tid="T02")
-        self.assertEqual([r["automatic"] for r in self.view()["reviews"]], [True, False])
+        self.assertEqual([r["automatic"] for r in self.view()["reviews"]], [True, False, True])
         self.assertEqual(len(records.sessions(self.root)), 2)
 
     def test_revision_change_and_repeated_completion(self):
         runner.run(self.root, "F01")
-        prior = self.runs()[-1]
+        def signal_reviews():
+            return [r for r in self.view()["reviews"] if r["module"] == "SignalRx"]
+
+        prior = signal_reviews()[0]
         atomic(self.file, read_text(self.file).replace("> 500U", ">= 500U"))
         cli(self.root, "render")
-        self.assertTrue(self.view()["reviews"][0]["stale"])
+        self.assertTrue(signal_reviews()[0]["stale"])
         self.assertEqual(self.view()["tasks"][0]["state"], "changed")
         self.assertEqual(runner.run(self.root, "F01"), [])
         runner.run(self.root, "F01", tid="T01", redo=True)
-        newest, old = self.view()["reviews"]
+        newest, old = signal_reviews()
         self.assertTrue(old["stale"])
         self.assertFalse(newest["stale"])
         self.assertNotEqual(prior["version"], newest["version"])
-        self.assertEqual(len(newest["report"]["findings"]), 1)
+        self.assertEqual(newest["report"]["findings"], [])
         runner.run(self.root, "F01", tid="T01", redo=True)
-        self.assertEqual(len(self.view()["reviews"]), 2)
+        self.assertEqual(len(self.view()["reviews"]), 3)
 
     def test_review_failure_is_not_zero_findings_or_failed_verification(self):
         runner.run(self.root, "F01", simulations={"review": {"fail": True}})
@@ -153,15 +164,15 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.view()["reviews"][0]["state"], "done")
         runner.run(self.root, "F02", simulations={"T03": {"failed_test": True}})
         self.assertEqual(self.view()["tasks"][2]["state"], "test_failed")
-        self.assertEqual(len(self.view()["reviews"]), 2)
+        self.assertEqual(len(self.view()["reviews"]), 3)
 
     def test_unfinished_or_failed_implementation_holds_review(self):
         for failure in ("blocked", "failed_test", "fail"):
             runner.run(self.root, "F01", tid="T01", redo=True, simulations={"T01": {failure: True}})
             runner.run(self.root, "F01")
-            self.assertEqual(self.view()["reviews"], [])
+            self.assertEqual([r["module"] for r in self.view()["reviews"]], ["LightCtrl"])
         runner.run(self.root, "F01", tid="T01", redo=True)
-        self.assertEqual(len(self.view()["reviews"]), 1)
+        self.assertEqual(len(self.view()["reviews"]), 2)
 
     def test_fresh_process_reverse_resume_and_missing_id(self):
         cli(self.root, "run", "F01")
@@ -198,7 +209,7 @@ class Workspace(unittest.TestCase):
             b = pool.submit(cli, self.root, "run", "F01")
             a.result()
             b.result()
-        self.assertEqual(len(self.view()["reviews"]), 1)
+        self.assertEqual(len(self.view()["reviews"]), 2)
 
     def test_busy_module_and_limit_while_status_remains_available(self):
         gate = threading.Event()
@@ -431,7 +442,7 @@ class Workspace(unittest.TestCase):
             {r["module"]: r["state"] for r in results}, {"SignalRx": "stopped", "LightCtrl": "done"}
         )
         self.assertEqual(len(records.sessions(self.root)), 1)
-        self.assertEqual(self.view()["reviews"], [])
+        self.assertEqual([r["module"] for r in self.view()["reviews"]], ["LightCtrl"])
         self.assertEqual(self.view()["tasks"][0]["state"], "stopped")
         self.assertIn("실행 중인 번호", cli(self.root, "stop", rid, expect=2))
         self.assertEqual(runner.run(self.root, "F01"), [])
@@ -448,7 +459,7 @@ class Workspace(unittest.TestCase):
             self.assertEqual(packet["previous_run"]["state"], "stopped")
             self.assertEqual(packet["instruction"], "499, 500, 501 경계 점검")
             self.assertNotIn("instruction", call.call_args_list[-1].args[4])
-        self.assertEqual(len(self.view()["reviews"]), 1)
+        self.assertEqual(len(self.view()["reviews"]), 2)
         with patch("engine.agents.call", wraps=agents.call) as call:
             runner.run(self.root, "F01", tid="T01", redo=True, fresh=True)
             new = call.call_args.args
@@ -551,7 +562,7 @@ class Workspace(unittest.TestCase):
         atomic(self.file, "\n")
         rows = runner.run(self.root, "F01")
         self.assertEqual(next(r for r in rows if r["module"] == "SignalRx")["state"], "failed")
-        self.assertEqual(self.view()["reviews"], [])
+        self.assertEqual([r["module"] for r in self.view()["reviews"]], ["LightCtrl"])
         self.assertEqual(len(records.sessions(self.root)), 1)
 
     def test_reference_public_declaration_is_reviewed_and_not_writable(self):

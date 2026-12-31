@@ -117,8 +117,9 @@ class DeskTests(Workspace):
         self.assertTrue(self.state("T01")["history"][0]["manual"])
         self.assertEqual(self.state("T01")["history"][0]["verification"], "unverified")
         self.assertTrue(self.desk.work())
-        self.assertEqual(len(self.desk.state()["reviews"]), 2)
-        self.assertTrue(self.desk.state()["reviews"][1]["stale"])
+        reviews = self.desk.state()["reviews"]
+        self.assertEqual(len(reviews), 3)
+        self.assertEqual([r["module"] for r in reviews if r["stale"]], ["SignalRx"])
         self.assertEqual(records.sessions(self.root), first)
 
     def test_changed_decision_cannot_be_accepted_as_own_edit(self):
@@ -145,7 +146,7 @@ class DeskTests(Workspace):
             self.assertEqual(
                 [self.state(k)["state"] for k in ("T01", "T02", "T05")], ["done", "stopped", "done"]
             )
-            self.assertEqual(self.desk.state()["reviews"], [])
+            self.assertEqual([r["module"] for r in self.desk.state()["reviews"]], ["SignalRx"])
 
     def test_restart_holds_queue_and_interrupts_chat(self):
         self.submit("run", ["T02", "T01"])
@@ -158,7 +159,8 @@ class DeskTests(Workspace):
             self.submit("cancel", job="Q0001")
             self.submit("resumeQueue")
             eventually(self.idle)
-        self.assertEqual([r["task"] for r in self.load()["runs"]], ["T01"])
+        self.assertEqual([r["task"] for r in self.load()["runs"] if r.get("task")], ["T01"])
+        self.assertEqual([r["module"] for r in self.desk.state()["reviews"]], ["SignalRx"])
 
     def test_chat_proposal_never_executes_and_context_stays_scoped(self):
         self.submit("chat", ["T01"], text="SignalRx 실행해줘")
@@ -216,14 +218,14 @@ class DeskTests(Workspace):
                 roles={"coordinator": {"model": "sol", "effort": "high"}},
             )
 
-    def test_concurrent_implementation_triggers_one_review(self):
+    def test_concurrent_implementation_triggers_one_review_per_module(self):
         with self.desk:
             self.submit("run", ["T01", "T02"])
             eventually(self.idle)
-            self.assertEqual(len(self.desk.state()["reviews"]), 1)
+            self.assertEqual(len(self.desk.state()["reviews"]), 2)
             self.submit("run", ["T01", "T02"])
             eventually(self.idle)
-            self.assertEqual(len(self.desk.state()["reviews"]), 1)
+            self.assertEqual(len(self.desk.state()["reviews"]), 2)
             self.assertTrue(all(r["resumed"] for r in self.load()["runs"][-2:]))
             self.submit("run", ["T01"], fresh=True)
             eventually(self.idle)
@@ -231,18 +233,19 @@ class DeskTests(Workspace):
 
     def test_bad_scope_stale_fix_and_failed_review(self):
         runner.run(self.root, "F01")
+        signal = next(r for r in self.desk.state()["reviews"] if r["module"] == "SignalRx")
         with self.assertRaises(Problem):
             self.submit("review", ["T01"], files=["LightCtrl/LightCtrl.c"])
         with self.assertRaises(Problem):
-            self.submit("run", ["T02"], fix={"id": "R0003", "index": 0})
+            self.submit("run", ["T02"], fix={"id": signal["id"], "index": 0})
         atomic(self.file, read_text(self.file) + "\n")
         with self.assertRaises(Problem):
-            self.submit("run", ["T01"], fix={"id": "R0003", "index": 0})
+            self.submit("run", ["T01"], fix={"id": signal["id"], "index": 0})
         self.submit("review", ["T01"])
         atomic(self.file, read_text(self.file) + "\n")
         self.desk.work()
         self.assertEqual(self.load()["desk"]["jobs"][-1]["state"], "failed")
-        self.assertEqual(len(self.desk.state()["reviews"]), 1)
+        self.assertEqual(len(self.desk.state()["reviews"]), 2)
 
     def test_report_html_string_and_session_ids_never_render_as_markup(self):
         self.submit("decide", ["T01"], answer="</script><img src=x>", source="사양")

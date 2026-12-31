@@ -1,8 +1,9 @@
-"""Conductor Phase 2.3.1 · local console and coordinator CLI."""
+"""Conductor Phase 2.4 · local console and coordinator CLI."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def parser():
     options.add_argument("role", choices=ROLES)
     options.add_argument("--module")
     coordinator = commands.add_parser("coordinator", help="확인한 모델과 강도로 Claude Code 열기")
-    workers = commands.add_parser("run", help="준비된 모듈 작업과 기능 자동 리뷰 실행")
+    workers = commands.add_parser("run", help="준비된 작업 실행과 모듈별 자동 리뷰")
     workers.add_argument("feature")
     workers.add_argument("--task")
     workers.add_argument("--redo", action="store_true", help="기존 작업 명시적 재실행")
@@ -71,13 +72,14 @@ def parser():
     workers.add_argument("--instruction", help="지정한 작업에 이번 한 번만 전달할 추가 지시")
     stop = commands.add_parser("stop", help="이 작업 공간의 실행 번호 하나를 중지")
     stop.add_argument("run_id", help="status에 표시된 W 또는 R 실행 번호")
-    manual = commands.add_parser("review", help="기능 또는 지정 파일 독립 리뷰")
+    manual = commands.add_parser("review", help="기능 또는 지정 파일 리뷰 (여러 모듈 선택 시 통합 리뷰)")
     manual.add_argument("feature", nargs="?")
     manual.add_argument("--files", nargs="+", help="work 기준 Module/file 경로")
     for c in (workers, manual, options, coordinator):
         c.add_argument("--model", help="config.toml의 모델 별칭")
         c.add_argument("--effort", help="이 실행에만 적용할 강도")
-    commands.add_parser("status", help="기록을 읽고 현황판 갱신")
+    status = commands.add_parser("status", help="기록을 읽고 현황판 갱신")
+    status.add_argument("--run", help="실행 또는 리뷰 번호 하나의 요청·진행·결과 조회")
     commands.add_parser("render", help="기록을 읽고 현황판 갱신")
     return cli
 
@@ -123,11 +125,17 @@ def prepare(root, args):
             runner.commit(root, b, ds)
         jobs = runner.run(root, "F01", simulations={"T01": {"delay": 0.55}, "T02": {"delay": 0.18}})
         jobs += runner.run(root, "F02", simulations={"T03": {"failed_test": True}})
-        require(len(jobs) == 4 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")
+        require(len(jobs) == 5 and all(j["state"] == "done" for j in jobs), "모의 실행에 실패했습니다.")
 
 
-def show(root):
+def show(root, run_id=None):
     with records.transaction(root) as (b, ds):
+        if run_id:
+            row = dashboard.details(dashboard.build_model(root, b, ds), run_id)
+            print(
+                json.dumps({k: v for k, v in row.items() if v is not None}, ensure_ascii=False, indent=2)
+            )
+            return 1 if row["state"] == "unreadable" else 0
         data = dashboard.render(root, b, ds)
     print(
         encode(
@@ -139,8 +147,10 @@ def show(root):
                     for r in runner.active(b)
                 },
                 "tasks": {t["id"]: t["state"] for t in data["tasks"]},
+                "latest": {t["id"]: t["history"][0]["id"] for t in data["tasks"] if t["history"]},
                 "reviews": [
-                    {"id": r["id"], "state": r["state"], "stale": r["stale"]} for r in data["reviews"]
+                    {k: r[k] for k in ("id", "module", "review_scope", "state", "stale", "current")}
+                    for r in data["reviews"]
                 ],
                 "errors": data["errors"],
             }
@@ -219,7 +229,7 @@ def main(argv=None):
         print(encode(rows))
         code = show(root)
         return 1 if any(r["state"] != "done" or r["verification"] == "failed" for r in rows) else code
-    return show(root)
+    return show(root, getattr(args, "run", None))
 
 
 if __name__ == "__main__":

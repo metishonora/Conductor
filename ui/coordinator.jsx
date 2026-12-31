@@ -161,7 +161,7 @@ function Assign({ m, asked }) {
           }
         >
           {p.action === 'review'
-            ? names(d, p.tasks) + ' 리뷰'
+            ? names(d, p.tasks) + (new Set(targets.map((t) => t.module)).size > 1 ? ' 통합 리뷰' : ' 리뷰')
             : targets.length > 1
               ? targets.length + '개 스레드에 맡기기'
               : names(d, p.tasks) + ' 실행'}

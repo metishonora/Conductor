@@ -62,6 +62,10 @@ function Details({ r }) {
       !r.manual && modelName(r.requested) + ', ' + (labels[r.requested.effort] || r.requested.effort),
     ],
     ['CLI가 보고한 모델', r.observed?.model],
+    ['CLI가 보고한 강도', r.observed?.effort],
+    ['시작', r.role === 'review' && (r.automatic ? '구현이 끝나 자동으로' : '직접 요청')],
+    ['이어받은 보고', r.handoff_from],
+    ['소요 시간', r.duration_ms != null && (r.duration_ms / 1000).toFixed(1) + '초'],
     ['지침', r.guide && now && (r.guide === now ? '지금 지침과 같음' : '이 실행 뒤에 지침이 바뀜')],
     ['세션', r.role !== 'review' && !r.manual && (r.resumed ? '이전 대화에서 이어짐' : '새 대화')],
     ['실행 번호', r.id],
@@ -114,6 +118,34 @@ function Findings({ r, t }) {
     </details>
   );
 }
+const doing = {
+  command: '명령을 실행하고 있어요.',
+  file_change: '파일을 고치고 있어요.',
+  tool: '도구를 쓰고 있어요.',
+  search: '검색하고 있어요.',
+};
+const lasted = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 60 ? s + '초' : s < 3600 ? Math.floor(s / 60) + '분' : Math.floor(s / 3600) + '시간';
+};
+const STILL = 180000; // Long enough that a person starts to wonder whether it hangs.
+/** Whether a run is moving. Events are hints from the CLI, and some CLIs send none. */
+function Working({ r, text }) {
+  const [now, tick] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const last = r.events?.at(-1);
+  const step = last?.kind.match(/^(\w+)_started$/)?.[1];
+  const still = last && now - new Date(last.time);
+  return (
+    <p className="quiet working">
+      <span className="turning" aria-hidden="true" /> {doing[step] || text}{' '}
+      {lasted(now - new Date(r.started))}째{still > STILL && <b>, {lasted(still)} 동안 새 움직임이 없어요.</b>}
+    </p>
+  );
+}
 /** One round trip: what the thread was told, and what it reported back. */
 function Exchange({ r, t, first }) {
   const { d, open, interactive } = useApp();
@@ -124,13 +156,24 @@ function Exchange({ r, t, first }) {
     return (
       <div className="report">
         <p className="who">
-          코드 리뷰, {withModel(r.requested)} <time title={day(r.started)}>{time(r.started)}</time>
+          {r.review_scope === 'integration' ? r.modules.join(', ') + ' 통합 리뷰' : '코드 리뷰'},{' '}
+          {withModel(r.requested)}
+          {r.stale && ', 이전 버전'}{' '}
+          <time title={day(r.started)}>{time(r.started)}</time>
         </p>
-        <p className={r.error ? 'bad' : ''}>
-          {r.state === 'running'
-            ? '새 세션에서 코드를 읽고 있어요.'
-            : r.error || (found ? '이 스레드의 지적 ' + found + '건. ' : '지적 없음. ') + rep?.summary}
-        </p>
+        {r.state === 'running' ? (
+          <Working r={r} text="새 세션에서 코드를 읽고 있어요." />
+        ) : (
+          <p className={r.error ? 'bad' : ''}>
+            {r.error ||
+              (!rep
+                ? '리뷰 결과를 확인할 수 없어요.'
+                : (found ? '이 스레드의 지적 ' + found + '건. ' : '이 스레드의 지적 없음. ') +
+                  rep.summary)}
+          </p>
+        )}
+        {rep?.uncertain?.length > 0 && <p>확인 필요: {rep.uncertain.join(', ')}</p>}
+        {rep?.unverified?.length > 0 && <p className="quiet">검증하지 않음: {rep.unverified.join(', ')}</p>}
         <Findings r={r} t={t} />
         <Details r={r} />
       </div>
@@ -156,9 +199,7 @@ function Exchange({ r, t, first }) {
             <time title={day(r.started)}>{time(r.started)}</time>
           </p>
           {r.state === 'running' ? (
-            <p className="quiet working">
-              <span className="turning" aria-hidden="true" /> 실행하고 있어요.
-            </p>
+            <Working r={r} text="실행하고 있어요." />
           ) : (
             <>
               <p className={bad ? 'bad' : ''}>

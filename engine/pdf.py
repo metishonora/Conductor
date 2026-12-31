@@ -321,7 +321,10 @@ def cells(old, new, lines):
     for line in lines:
         if line["rect"]:
             x0, y0, x1, y1 = (v * scale for v in line["rect"])
-            found = {c for c in found if not (y0 - 1 < c[0] < y1 + 1 and x0 - 1 < c[1] < x1 + 1)}
+            over = 1 + y1 - y0  # A strike often runs a little past its text.
+            found = {
+                c for c in found if not (y0 - 1 < c[0] < y1 + 1 and x0 - over < c[1] < x1 + over)
+            }
     return found
 
 

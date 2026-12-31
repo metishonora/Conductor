@@ -76,11 +76,12 @@ class ProcessTests(unittest.TestCase):
         cli(self.root, "--live", "run", "F01", "--task", "T01", "--redo")
         cli(self.root, "--live", "review", "F01", "--model", "sonnet")
         b, ds = records.load(self.root)
-        self.assertEqual(len(b["runs"]), 6)
+        self.assertEqual(len(b["runs"]), 7)
         self.assertEqual(
             [r["role"] for r in b["runs"]],
             [
                 "implementation",
+                "review",
                 "implementation",
                 "review",
                 "implementation",
@@ -89,20 +90,20 @@ class ProcessTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [r["changed"] for r in b["runs"][:2]], [["SignalRx/SignalRx.c"], ["LightCtrl/LightCtrl.c"]]
+            [r["changed"] for r in b["runs"][:3:2]], [["SignalRx/SignalRx.c"], ["LightCtrl/LightCtrl.c"]]
         )
         self.assertEqual(
             [r["requested"]["effort"] for r in b["runs"] if r.get("task") == "T01"], ["low", "medium"]
         )
-        self.assertEqual([r["resumed"] for r in b["runs"]], [False, False, False, True, True, False])
+        self.assertEqual([r["resumed"] for r in b["runs"]], [False, False, False, False, True, True, False])
         self.assertEqual(b["runs"][0]["observed"], {"model": None, "effort": None})
-        self.assertEqual(b["runs"][1]["observed"], {"model": "fixture-claude", "effort": None})
+        self.assertEqual(b["runs"][2]["observed"], {"model": "fixture-claude", "effort": None})
         after = records.sessions(self.root)
         self.assertEqual(
             {k: v["id"] for k, v in before.items()}, {k: v["id"] for k, v in after.items()}
         )
         self.assertEqual(len(after), 2)
-        self.assertEqual(len(dashboard.build_model(self.root, b, ds)["reviews"]), 2)
+        self.assertEqual(len(dashboard.build_model(self.root, b, ds)["reviews"]), 3)
 
     def test_approval_gate_and_no_shell_shims(self):
         config = self.root / "config.toml"

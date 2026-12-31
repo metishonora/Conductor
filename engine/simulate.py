@@ -12,6 +12,13 @@ def run(request):
     sid = request["session"] or "demo-" + uuid.uuid4().hex
     if test.get("wrong_session"):
         sid = "demo-wrong"
+    p = request["profile"]
+    if p["driver"] == "codex":
+        print(json.dumps({"type": "thread.started", "thread_id": sid}))
+        print(
+            json.dumps({"type": "turn.started", "model": p["model"], "reasoning_effort": p["effort"]}),
+            flush=True,
+        )
     time.sleep(test.get("delay", 0.03))
     if test.get("fail"):
         return 17
@@ -80,10 +87,9 @@ def run(request):
         if test.get("fix") == "SignalRx":
             report.update(
                 state="blocked",
-                summary="생성 코드를 유지했습니다.",
+                summary="생성 영역이라 경계 조건을 직접 수정할 수 없어요.",
                 remaining="생성 원본의 조건을 바꾸고 재생성한 뒤 경계값을 확인하세요.",
             )
-    p = request["profile"]
     result = json.dumps(report, ensure_ascii=False)
     if p["driver"] == "claude":
         events = [
@@ -105,8 +111,6 @@ def run(request):
         ]
     else:
         events = [
-            {"type": "thread.started", "thread_id": sid},
-            {"type": "turn.started", "model": p["model"], "reasoning_effort": p["effort"]},
             {"type": "item.completed", "item": {"type": "agent_message", "text": result}},
             {"type": "turn.completed"},
         ]

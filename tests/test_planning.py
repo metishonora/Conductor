@@ -192,8 +192,9 @@ class PlanTests(Workspace):
         runner.run(self.root, "F01")
         task = dict(SAMPLE["tasks"][0], module="SignalRx", files=["SignalRx.c"])
         self.submit("plan", plan={"title": "다음 기능", "tasks": [task]}, confirmed=True)
+        review = next(r for r in self.desk.state()["reviews"] if r["module"] == "SignalRx")
         with self.assertRaises(Problem):
-            self.submit("run", ["T06"], fix={"id": "R0003", "index": 0})
+            self.submit("run", ["T06"], fix={"id": review["id"], "index": 0})
 
     def test_incomplete_plan_or_wrong_shape_is_never_accepted(self):
         for value in (

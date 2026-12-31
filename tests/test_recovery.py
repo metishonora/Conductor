@@ -144,14 +144,14 @@ class Recovery(Workspace):
         original = self.file.read_bytes()
         for hangs in (True, False):
 
-            def launch(exe, cwd, stdin, timeout, marker, log, hangs=hangs):
+            def launch(exe, cwd, stdin, timeout, marker, log, hangs=hangs, **kwargs):
                 script = (
                     "import time;from pathlib import Path;"
                     "Path('SignalRx.c').write_bytes(b'/* before failure */');"
                     + ("time.sleep(30)" if hangs else "print('not-json')")
                 )
                 return process.invoke(
-                    [sys.executable, "-BS", "-c", script], cwd, stdin, 1.2, marker, log
+                    [sys.executable, "-BS", "-c", script], cwd, stdin, 1.2, marker, log, **kwargs
                 )
 
             with patch.object(agents, "invoke", side_effect=launch):
@@ -480,12 +480,13 @@ class Compatibility(Workspace):
             with Desk(self.root) as desk:
                 b = self.load()
                 self.assertTrue(desk.state()["paused"])
-                self.assertEqual(len(tickets.waiting(b)), 1)
-                job = tickets.waiting(b)[0]
-                self.assertTrue(job["recovered"])
+                jobs = tickets.waiting(b)
+                self.assertEqual([j["review_tasks"] for j in jobs], [["T01"], ["T02"]])
+                self.assertTrue(all(j["recovered"] for j in jobs))
                 self.assertEqual(len(b["runs"]), 2)
                 if i:
-                    self.submit("cancel", job=job["id"])
+                    for job in jobs:
+                        self.submit("cancel", job=job["id"])
         with Desk(self.root):
             self.assertFalse(tickets.waiting(self.load()))
             self.assertEqual(len(self.load()["runs"]), 2)
@@ -493,7 +494,8 @@ class Compatibility(Workspace):
     def test_failed_review_is_not_retried_on_restart(self):
         for tid in ("T01", "T02"):
             runner.run_one(self.root, tid)
-        runner.review(self.root, "F01", automatic=True, simulation={"fail": True})
+        for module in ("LightCtrl", "SignalRx"):
+            runner.review(self.root, "F01", automatic=True, module=module, simulation={"fail": True})
         with self.desk:
             self.assertFalse(tickets.waiting(self.load()))
-            self.assertEqual(len(self.load()["runs"]), 3)
+            self.assertEqual(len(self.load()["runs"]), 4)
