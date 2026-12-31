@@ -11,15 +11,16 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import quote
 
+from . import win_job
 from .common import BASE, Problem, atomic, now, require, tag
 
 ZSH_BRIDGE = BASE / "engine/zsh_bridge.zsh"
 LOG_LIMIT = 20
 # Keep only these codes. Never interpolate stderr into user-visible text or files.
 EXIT_CATEGORIES = {
+    "start": ("conductor: child start failed", "등록된 실행 파일과 권한을 확인하세요."),
     "wrapper": (
         r"conductor: wrapper missing",
         "Zsh 별칭 또는 함수가 없습니다. 같은 터미널에서 doctor를 실행하세요.",
@@ -101,34 +102,20 @@ def failure(path, reason, code=None):
 
 def terminate(proc):
     """Never kill a PID read from a record. Only target this child's process group."""
+    if os.name == "nt":
+        proc.conductor_job.close()
+        return
     # On POSIX the group leader can exit before its children close the pipes.
     # Do not reap it (and release its PID) before signalling its own group.
     if proc.returncode is not None:
         return
-    if os.name == "nt":
-        if proc.poll() is not None:
-            return
-        path = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
-        try:
-            subprocess.run(
-                [str(path), "/PID", str(proc.pid), "/T", "/F"],
-                stdin=subprocess.DEVNULL,
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=4,
-                shell=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    else:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            # Allow a short shutdown window, including wrappers around other processes.
-            time.sleep(0.2)
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        # Allow a short shutdown window, including wrappers around other processes.
+        time.sleep(0.2)
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
     if proc.poll() is None:
         proc.kill()
 
@@ -252,6 +239,10 @@ def invoke(exe, cwd, stdin, timeout, marker, log, *, on_line=None):
     token = secrets.token_hex(16) if is_bridge(exe) else None
     if token:
         argv = [*argv[:6], "--frame", token, *argv[6:]]
+    payload = stdin.encode("utf-8")
+    if os.name == "nt":
+        argv = win_job.gated(argv)
+        payload = b"+" + payload
     try:
         proc = subprocess.Popen(
             argv,
@@ -262,6 +253,20 @@ def invoke(exe, cwd, stdin, timeout, marker, log, *, on_line=None):
             shell=False,
             **flags,
         )
+        if os.name == "nt":
+            try:
+                proc.conductor_job = win_job.Job(proc)
+            except BaseException as exc:
+                # The helper is still waiting. No prompt or CLI call has been released.
+                with proc:
+                    proc.kill()
+                if not isinstance(exc, Exception):
+                    raise
+                failure(log, "start")
+                raise InvocationError(
+                    "Windows 하위 프로세스 격리 실패 · 실행 권한과 Job Object 정책을 확인하세요.",
+                    "start",
+                ) from exc
     except OSError as e:
         failure(log, "start")
         raise InvocationError(
@@ -283,7 +288,6 @@ def invoke(exe, cwd, stdin, timeout, marker, log, *, on_line=None):
     watcher.start()
     with proc:
         try:
-            payload = stdin.encode("utf-8")
             if on_line is None:
                 output, stderr = proc.communicate(input=payload)
             else:
@@ -294,6 +298,8 @@ def invoke(exe, cwd, stdin, timeout, marker, log, *, on_line=None):
         finally:
             done.set()
             watcher.join()
+            if os.name == "nt":
+                proc.conductor_job.close()
     if marker.exists():
         failure(log, "stopped", proc.returncode)
     elif expired.is_set():

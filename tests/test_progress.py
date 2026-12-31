@@ -1,12 +1,10 @@
 """Exercise live subprocess events, privacy and report boundaries with synthetic data."""
 
 import json
-import os
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from unittest import skipIf
 from unittest.mock import patch
 
 from test_console import Workspace, eventually
@@ -209,11 +207,11 @@ print('{"type":"turn.completed"}')
                 on_line=lambda line: None,
             )
 
-    @skipIf(os.name == "nt", "POSIX process groups only")
     def test_timeout_after_wrapper_exited_with_a_child_holding_the_pipes(self):
         wrapper = """
 import subprocess, sys
-subprocess.Popen([sys.executable, "-BS", "-c", "import time; time.sleep(9)"])
+subprocess.Popen([sys.executable, "-BS", "-c", "import time; time.sleep(9)"],
+                 stdout=sys.stdout, stderr=sys.stderr)
 """
         started = time.monotonic()
         with self.assertRaisesRegex(Problem, "제한 시간"):

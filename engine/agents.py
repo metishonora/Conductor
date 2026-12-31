@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 from . import launch, progress
@@ -389,8 +388,8 @@ def call(root, settings, mode, run, packet, previous, simulation=None):
         require(previous is None, "리뷰 세션은 항상 새로 시작합니다.")
     log = log_file(root, run["id"])
     with (
-        tempfile.TemporaryDirectory(prefix="conductor-review-") as tmp,
-        tempfile.TemporaryDirectory(prefix="conductor-schema-") as aside,
+        launch.scratch("conductor-review-") as tmp,
+        launch.scratch("conductor-schema-") as aside,
     ):
         if mode == "demo":
             # Real subprocess, synthetic data only. Exercise the same response parser.
