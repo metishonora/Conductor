@@ -404,25 +404,16 @@ nav .name small {
 .map {
   margin: 30px 0 18px;
 }
-.mapHead,
 .map li button {
   display: grid;
-  grid-template-columns: minmax(130px, 1fr) repeat(8, 46px) 84px;
+  grid-template-columns: minmax(130px, 1fr) auto 84px;
+  gap: 0 20px;
   align-items: center;
   width: 100%;
-}
-.mapHead {
-  padding-left: 0;
 }
 .mapHead > .link {
   justify-self: start;
   font-weight: 680;
-}
-.stage {
-  font-size: 13px;
-  color: var(--soft);
-  text-align: center;
-  white-space: nowrap;
 }
 .map .branch > li {
   padding: 0 0 0 22px;
@@ -430,9 +421,6 @@ nav .name small {
 }
 .map .branch {
   padding-top: 6px;
-}
-.mapHead {
-  grid-template-columns: minmax(130px, 1fr) repeat(8, 46px) 84px;
 }
 .map li button {
   min-height: 52px;
@@ -474,17 +462,22 @@ nav .name small {
 .map .note.lit {
   color: var(--amber);
 }
-.cell {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 100%;
+.steps {
+  display: flex;
+  gap: 34px;
+  font-size: 13px;
 }
-.cell.joined::before {
+.steps > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.steps > span + span::before {
   content: '';
   position: absolute;
-  right: 50%;
-  width: 100%;
+  right: calc(100% + 6px);
+  width: 22px;
   border-top: 1px solid var(--ink);
 }
 .dot {
@@ -1256,24 +1249,15 @@ dialog::backdrop {
   }
 }
 
-@media (max-width: 1100px) {
-  .mapHead,
-  .map li button {
-    grid-template-columns: minmax(110px, 1fr) repeat(8, 34px) 78px;
-  }
-  .stage {
-    font-size: 12px;
-    letter-spacing: -0.03em;
-  }
-}
 @media (max-width: 640px) {
-  .mapHead,
   .map li button {
     grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 0;
   }
-  .stage,
-  .cell {
-    display: none;
+  .steps {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-top: 4px;
   }
   .handed li,
   .proposal .branch li {
@@ -1510,4 +1494,19 @@ nav .home .note {
   display: block;
   width: 100%;
   border: 1px solid var(--line);
+}
+.changes mark {
+  color: inherit;
+  font-weight: 680;
+  background: #b9e2c5;
+}
+.changes del mark {
+  background: #f7c4c0;
+}
+.link.file {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+dd .link.file {
+  display: block;
 }

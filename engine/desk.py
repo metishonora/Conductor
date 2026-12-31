@@ -11,6 +11,7 @@ from . import (
     coordinator,
     dashboard,
     drafts,
+    editor,
     guides,
     pdf,
     planning,
@@ -289,6 +290,20 @@ class Desk:
         file = place and place[side]
         require(file and file.suffix.lower() == ".pdf", "원본 쪽은 PDF에서만 볼 수 있어요.")
         return {"image": pdf.picture(tool, file, number)}
+
+    def show(self, body):
+        """Open a file on this computer, only because the person clicked it."""
+        require(
+            isinstance(body, dict) and {"file"} <= set(body) <= {"file", "line"},
+            "열 파일을 확인하세요.",
+        )
+        with records.transaction(self.root) as (b, _):
+            options = Settings(self.root).editor
+            folder, files, message = editor.plan(
+                self.root, b, body["file"], body.get("line"), options.get("repo", "")
+            )
+        editor.launch(editor.find(options.get("app", "")), folder, files)
+        return {"message": message}
 
     def spec(self, body):
         b, area, tool = self.spec_area(body)

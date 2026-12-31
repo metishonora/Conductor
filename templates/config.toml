@@ -21,6 +21,12 @@ output_schema = true
 [spec]
 tool = 'pdfcraft-cli'
 
+# 화면에서 파일 이름을 누르면 여는 편집기. app이 비어 있으면 VS Code를 찾습니다.
+# work에 코드를 복사해 쓴다면 repo에 실제 git 저장소 경로를 적으세요. 원본을 저장소에서 열어 기록을 볼 수 있습니다.
+[editor]
+app = ''
+repo = ''
+
 [models.sol]
 driver = "codex"
 id = ""

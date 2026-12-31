@@ -20,7 +20,7 @@ import {
 const marks = ['ask', 'run', 'todo', 'stop', 'done'];
 const REVIEW = 6;
 
-/** What each stage column holds for one thread: its own stage, then the review of its result. */
+/** Where one thread stands: its own stage, then the review of its result. */
 function steps(d, row, mine) {
   const { t, group, note, fault } = row;
   const own = mine.filter((x) => x.t.id === t.id);
@@ -58,7 +58,7 @@ export function SpecNote({ area }) {
   return { unread: '변경점 찾기', alone: '이전 버전 PDF 없음', missing: 'PDF 없음' }[s.state];
 }
 /** One coordinator and every thread hanging from it, with how far each has come. */
-export function Threads({ area, labels = true }) {
+export function Threads({ area }) {
   const { d, mine, go, page, interactive } = useApp();
   const all = threadsOf(d, area)
     .map((t) => standing(d, t, mine))
@@ -76,12 +76,6 @@ export function Threads({ area, labels = true }) {
             {areaName(d, area)}
           </button>
         )}
-        {labels &&
-          d.stages.map((s) => (
-            <span key={s} className="stage">
-              {s}
-            </span>
-          ))}
       </div>
       {interactive && ['read', 'unread'].includes(specOf(d, area)?.state) && (
         <button
@@ -123,23 +117,14 @@ function Rows({ rows }) {
                   {repeated(d, t) ? featureOf(d, t) : t.goal}
                 </small>
               </span>
-              {d.stages.map((s, i) => (
-                <span
-                  key={s}
-                  className={
-                    'cell' +
-                    (i + 1 > Math.min(...filled) && i + 1 <= Math.max(...filled) ? ' joined' : '')
-                  }
-                >
-                  {at[i + 1] && (
-                    <i
-                      className={'dot ' + at[i + 1]}
-                      role="img"
-                      aria-label={s + ' ' + words[at[i + 1]]}
-                    />
-                  )}
-                </span>
-              ))}
+              <span className="steps">
+                {filled.map((n) => (
+                  <span key={n}>
+                    <i className={'dot ' + at[n]} role="img" aria-label={words[at[n]]} />
+                    {d.stages[n - 1]}
+                  </span>
+                ))}
+              </span>
               <span className={'note' + (group === 0 ? (fault ? ' bad' : ' lit') : '')}>
                 {note || (run ? time(run.started) + '부터' : groups[group])}
               </span>
@@ -203,8 +188,8 @@ export function Board() {
             </p>
           </>
         )}
-        {areasOf(d).map((key, i) => (
-          <Threads key={key} area={key} labels={i === 0} />
+        {areasOf(d).map((key) => (
+          <Threads key={key} area={key} />
         ))}
         {d.tasks.length > 0 && (
           <p className="quiet">

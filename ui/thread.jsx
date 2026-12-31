@@ -24,6 +24,7 @@ import {
   labels,
   roles,
   ProfilePicker,
+  FileLink,
 } from './common.jsx';
 import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
@@ -50,7 +51,7 @@ function Details({ r }) {
   const facts = [
     ['검증 근거', rep?.evidence],
     ['시도한 방법', said(rep?.attempts)],
-    ['바뀐 파일', r.changed?.join(', ')],
+    ['바뀐 파일', r.changed?.length > 0 && r.changed.map((f) => <FileLink key={f} file={f} />)],
     ['제외한 파일', r.extras?.join(', ')],
     ['백업', r.backup && 'results/' + r.id + '/before/'],
     [
@@ -86,11 +87,13 @@ function Details({ r }) {
 }
 /** What a review found in this thread. Skipped findings can be taken back while they still apply. */
 function Findings({ r, t }) {
-  const { d, interactive, skipped, restore } = useApp();
+  const { d, mine, interactive, skipped, restore } = useApp();
   const files = filesOf(t);
   const list = (r.report?.findings || [])
     .map((f, i) => ({ ...f, key: r.id + '#' + i }))
-    .filter((f) => files.includes(f.file));
+    .filter((f) => files.includes(f.file))
+    // While a finding waits for an answer it is shown in full below, so not here as well.
+    .filter((f) => !interactive || !mine.some((x) => x.key === f.key));
   if (!list.length) return null;
   const latest = freshReviews(d).includes(r);
   const passed = latest ? list.filter((f) => skipped.includes(f.key)).length : 0;
@@ -102,9 +105,7 @@ function Findings({ r, t }) {
           <li key={f.key}>
             <b>{f.issue}</b>
             <p>
-              <code>
-                {f.file}:{f.line}
-              </code>{' '}
+              <FileLink file={f.file} line={f.line} />{' '}
               {f.severity}
             </p>
             <p>{f.impact}</p>
@@ -293,9 +294,12 @@ export function Thread({ t }) {
               <dt>파일</dt>
               <dd>
                 {t.files.map((f) => (
-                  <code key={f}>{t.module + '/' + f}</code>
+                  <FileLink key={f} file={t.module + '/' + f} />
                 ))}
-                {t.context.length > 0 && <small>참고: {t.context.join(', ')}</small>}
+                {t.context.length > 0 && <small>참고</small>}
+                {t.context.map((f) => (
+                  <FileLink key={f} file={t.module + '/' + f} />
+                ))}
               </dd>
             </dl>
           </details>

@@ -15,6 +15,7 @@ import {
   threadsOf,
   faults,
   reviewing,
+  FileLink,
 } from './common.jsx';
 
 /** Chips that show who else hears the same answer. */
@@ -151,9 +152,7 @@ function Finding({ t, r, f, index, turnKey }) {
     <>
       <h2>{f.issue}</h2>
       <p className="basis">
-        <code>
-          {f.file}:{f.line}
-        </code>{' '}
+        <FileLink file={f.file} line={f.line} />{' '}
         {f.impact}
       </p>
       <p>{f.recommendation}</p>
@@ -235,7 +234,7 @@ function Body({ turn }) {
         basis={
           reviewing(d, t)
             ? '이전 내용을 리뷰하고 있어요. 끝나면 확정할 수 있어요.'
-            : (t.edited || []).join(', ') + ' 내용이 마지막 결과와 달라요.'
+            : <>{(t.edited || []).map((f) => (<React.Fragment key={f}><FileLink file={f} />{' '}</React.Fragment>))}내용이 마지막 결과와 달라요.</>
         }
       >
         <Button

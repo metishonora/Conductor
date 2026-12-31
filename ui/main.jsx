@@ -376,6 +376,7 @@ function App() {
     restore: (key) => setSkipped((v) => v.filter((k) => k !== key)),
     ...taskDrafts,
     readLocal,
+    notify,
     interactive,
     online,
     busy,

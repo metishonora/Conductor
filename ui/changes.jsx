@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { difference, joined } from './difference.js';
 import { useApp, Button, areaName, areaPage, specOf } from './common.jsx';
 
 const kinds = { changed: '바뀜', added: '추가', removed: '삭제', struck: '취소선으로 삭제', figure: '그림' };
@@ -56,6 +57,22 @@ const Marked = ({ text }) =>
   text
     .split(/~~(.*?)~~/s)
     .map((part, i) => (i % 2 ? <s key={i}>{part}</s> : part));
+
+/** The old and the new wording, with only the words that differ standing out. */
+function Wording({ before, after }) {
+  const [was, now] = difference(before, after).map((list) =>
+    joined(list).map((p, i) => {
+      const word = p.struck ? <s>{p.word}</s> : p.word;
+      return p.fresh ? <mark key={i}>{word}</mark> : <React.Fragment key={i}>{word}</React.Fragment>;
+    }),
+  );
+  return (
+    <>
+      {before && <del>{was}</del>}
+      {after && <ins>{now}</ins>}
+    </>
+  );
+}
 
 /** What the comparison could not settle by itself. */
 function Doubts({ data }) {
@@ -239,21 +256,13 @@ export function Changes({ area }) {
                         <Marked text={i.before} />
                       </p>
                     )}
-                    {i.old && i.kind !== 'struck' && (
-                      <del>
-                        <Marked text={i.old} />
-                      </del>
+                    {i.kind === 'struck' ? (
+                      <p className="struck">
+                        <Marked text={i.new} />
+                      </p>
+                    ) : (
+                      <Wording before={i.old} after={i.new} />
                     )}
-                    {i.new &&
-                      (i.kind === 'struck' ? (
-                        <p className="struck">
-                          <Marked text={i.new} />
-                        </p>
-                      ) : (
-                        <ins>
-                          <Marked text={i.new} />
-                        </ins>
-                      ))}
                     {i.kind === 'figure' && (
                       <p className="near">글자는 같고 그림이 달라졌어요. 원본에서 확인하세요.</p>
                     )}

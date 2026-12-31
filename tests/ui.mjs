@@ -455,6 +455,34 @@ await scene(async ({ p, shot }) => {
   await click('변경점 찾기');
   await p.locator('.changes ins').getByText('OFF로 둔다').waitFor();
 });
+// A file name opens the editor at its line. The stand-in only writes down what it was asked.
+await scene(async ({ p, shot, root }) => {
+  const app = join(root, 'editor.mjs');
+  await writeFile(
+    app,
+    '#!/usr/bin/env node\nimport { writeFileSync } from "node:fs";\nwriteFileSync(import.meta.dirname + "/asked.json", JSON.stringify(process.argv.slice(2)));\n',
+    { mode: 0o755 },
+  );
+  const config = join(root, 'config.toml');
+  await writeFile(config, (await readFile(config, 'utf8')).replace("app = ''", `app = '${app}'`));
+  await p.locator('.side, nav').getByRole('button', { name: /^Light/ }).first().click();
+  await p.locator('.tree button', { hasText: 'LightCtrl' }).click();
+  assert.equal(await p.getByText('지적 보기').count(), 0); // It is already waiting for an answer.
+  await shot('file-link');
+  await p.locator('.turn').getByRole('button', { name: 'LightCtrl/LightCtrl.c:6' }).click();
+  await p.getByText('LightCtrl.c를 열었어요.').waitFor();
+  let asked;
+  for (let i = 0; i < 40 && !asked; i++) {
+    asked = await readFile(join(root, 'asked.json'), 'utf8').then(JSON.parse, () => null);
+    await p.waitForTimeout(100);
+  }
+  assert.deepEqual(asked, [
+    join(root, 'work'),
+    '--goto',
+    join(root, 'work', 'LightCtrl', 'LightCtrl.c') + ':6',
+  ]);
+});
+
 // A live run tells what it is doing, how long, and when it has gone quiet.
 await scene(async ({ p, errors }) => {
   let still = 5;

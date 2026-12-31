@@ -48,6 +48,7 @@ FILES = (
     "engine/coordinator.py",
     "engine/desk.py",
     "engine/drafts.py",
+    "engine/editor.py",
     "engine/guides.py",
     "engine/areas.py",
     "engine/specs.py",

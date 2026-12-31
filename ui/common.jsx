@@ -73,6 +73,25 @@ export const freshReviews = (d) =>
 export const reviewOf = (d, t) =>
   freshReviews(d).find((r) => covers(r, t)) || d.reviews.find((r) => covers(r, t));
 
+/** A file the person can open in their editor, at the line that is being talked about. */
+export function FileLink({ file, line }) {
+  const { readLocal, notify, interactive } = useApp();
+  const name = file + (line ? ':' + line : '');
+  if (!interactive) return <code>{name}</code>;
+  const show = async () => {
+    try {
+      notify({ text: (await readLocal('open', { file, ...(line ? { line } : {}) })).message });
+    } catch (e) {
+      notify({ text: e.message, error: true });
+    }
+  };
+  return (
+    <button className="link file" title="편집기에서 열기" onClick={show}>
+      <code>{name}</code>
+    </button>
+  );
+}
+
 const asks = {
   question: [0, '답변 필요'],
   draft: [1, '변경본 확인'],

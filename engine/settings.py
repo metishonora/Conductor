@@ -54,7 +54,7 @@ class Settings:
         except (ValueError, RecursionError) as e:
             raise Problem("config.toml 형식 오류 · 실행하지 않았습니다.") from e
         require(
-            set(data) <= {"defaults", "roles", "modules", "models", "cli", "spec"}
+            set(data) <= {"defaults", "roles", "modules", "models", "cli", "spec", "editor"}
             and all(isinstance(d, dict) for d in data.values()),
             "config.toml 섹션 이름을 확인하세요.",
         )
@@ -65,6 +65,11 @@ class Settings:
         require(
             set(spec) <= {"tool", "command"} and isinstance(self.pdf, str) and self.pdf,
             "[spec]에는 tool에 pdfcraft-cli 이름이나 실행 파일 경로만 적으세요.",
+        )
+        self.editor = data.get("editor", {})
+        require(
+            set(self.editor) <= {"app", "repo"} and all(isinstance(v, str) for v in self.editor.values()),
+            "[editor]에는 app과 repo 경로만 적으세요.",
         )
         self.cli = data.get("cli", {})
         require(
