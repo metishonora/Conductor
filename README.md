@@ -1,4 +1,6 @@
-# Conductor Phase 2.4
+# Conductor Phase 3.0
+
+**[사양 분석과 질의](PHASE30.md)** · `python -BS tests/phase30.py`로 합성 사양을 확인하세요. `python conductor.py study --sample`은 빈 `demo-study`에 5개 모듈의 분석 문서를 만듭니다. 기존 사양의 코디네이터와 구현 대화를 그대로 사용할 수 있습니다.
 
 브라우저에서 원하는 변경을 말하고 모듈별 제안을 수정한 뒤 등록하세요. 등록한 작업은 별도로 실행합니다. 진행 상황과 코드 리뷰, 결정 기록이 같은 작업 폴더에 남습니다.
 

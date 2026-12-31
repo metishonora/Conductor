@@ -2,3 +2,6 @@
 engine/zsh_bridge.zsh text eol=lf
 # Windows quick start is intentionally stored with CRLF.
 START.txt whitespace=cr-at-eol
+# Synthetic specification fixtures retain their original bytes across platforms.
+examples/study/pdf/*.pdf binary
+examples/study/text/*.txt text eol=lf

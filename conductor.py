@@ -1,4 +1,4 @@
-"""Conductor Phase 2.4 · local console and coordinator CLI."""
+"""Conductor · local console and coordinator CLI."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from engine import dashboard, launch, records, runner
+from engine import dashboard, launch, records, runner, study
 from engine.common import BASE, ROLES, Problem, decode, encode, read_text, require
 from engine.process import native_argv
 from engine.settings import Settings
@@ -38,11 +38,10 @@ GUARD = [
 
 def parser():
     cli = argparse.ArgumentParser(description="Conductor · 모듈 작업과 독립 리뷰")
-    cli.add_argument(
-        "-w", "--workspace", type=Path, help="작업 폴더 (기본 workspace, demo 명령은 demo)"
-    )
+    cli.add_argument("-w", "--workspace", type=Path, help="작업 폴더 (기본 workspace, demo 명령은 demo)")
     cli.add_argument("--live", action="store_true", help="확인된 사내 CLI 사용. 모의 공간에서는 금지")
     commands = cli.add_subparsers(dest="action", required=True)
+    study.arguments(commands)
     create = commands.add_parser("init", help="비어 있는 실사용 작업 공간 준비")
     create.add_argument("project")
     create.add_argument("--zsh", action="store_true", help="Zsh의 codex·claude·agy 별칭 또는 함수 사용")
@@ -168,6 +167,10 @@ def main(argv=None):
         or Path("demo" if action == "demo" or (action == "serve" and not args.live) else "workspace")
     ).resolve()
     overrides = {k: getattr(args, k) for k in ("model", "effort") if getattr(args, k, None) is not None}
+    if action == "study":
+        if args.sample and not args.workspace:
+            root = Path("demo-study").resolve()
+        return study.command(root, args, overrides)
     if action == "doctor":
         from engine.doctor import diagnose
 
@@ -202,9 +205,7 @@ def main(argv=None):
                 records.add_plan(root, b, decode(read_text(args.file)))
                 records.save(root, b)
             else:
-                records.decide(
-                    root, b, ds, args.id, args.answer, args.source, args.tasks, args.replaces
-                )
+                records.decide(root, b, ds, args.id, args.answer, args.source, args.tasks, args.replaces)
     elif action == "stop":
         row = runner.stop(root, args.run_id)
         print(encode(row))

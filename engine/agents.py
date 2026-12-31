@@ -170,7 +170,7 @@ def checked_session(value):
     return value
 
 
-def command(settings, profile, session, write, review=False, schema=None, *, marker=None):
+def command(settings, profile, session, write, review=False, schema=None, *, marker=None, contract=None):
     driver = profile["driver"]
     exe = settings.command(driver)
     if session:
@@ -229,7 +229,7 @@ def command(settings, profile, session, write, review=False, schema=None, *, mar
         # Print mode denies edits unless a permission mode allows them.
         cmd += ["--permission-mode", "acceptEdits"]
     if schema:
-        cmd += ["--json-schema", encode(schema_of(review))]
+        cmd += ["--json-schema", encode(contract if contract is not None else schema_of(review))]
     # The role guide replaces skills installed for the person.
     cmd += ["--disable-slash-commands"]
     if review:
@@ -287,8 +287,7 @@ def parse_output(raw, driver, old):
                 # Retry notices alone are never proof of success.
                 message = item.get("message")
                 require(
-                    isinstance(message, str)
-                    and re.match(r"^\s*reconnecting\b", message, re.IGNORECASE),
+                    isinstance(message, str) and re.match(r"^\s*reconnecting\b", message, re.IGNORECASE),
                     "Codex 오류로 작업을 확정할 수 없습니다.",
                 )
             elif kind in ("turn.failed", "turn.cancelled", "turn.aborted", "thread.failed"):

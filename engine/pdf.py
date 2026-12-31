@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import difflib
 import itertools
+import math
 import re
 import shutil
 import subprocess
@@ -93,6 +94,9 @@ def words(tool, file):
     """Per page: positioned lines. A page whose positions miss some of its text is marked unsure."""
     raw = launch(tool, ["text", str(file)], file).decode("utf-8-sig", errors="replace")
     plain = raw.split("\f")
+    if len(plain) > 1 and not plain[-1].strip():
+        plain.pop()
+    require(1 <= len(plain) <= 5000, "PDF 쪽 수를 확인하세요.")
     steps = [{"tool": "doc_open", "args": {"path": str(file)}}]
     steps += [
         {"tool": "text_lines", "args": {"doc": 1, "page": n}} for n in range(1, len(plain) + 1)
@@ -117,7 +121,15 @@ def words(tool, file):
             for lines in listed
         ]
         require(len(pages) == len(plain), "글자 위치를 읽지 못했습니다.")
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        for lines in pages:
+            for line in lines:
+                box = line["rect"]
+                require(
+                    len(box) == 4 and all(math.isfinite(v) for v in box)
+                    and box[0] <= box[2] and box[1] <= box[3],
+                    "PDF의 글자 위치를 확인하세요.",
+                )
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError) as exc:
         raise Problem("글자 위치 형식이 다릅니다. pdfcraft-cli 버전을 확인하세요.") from exc
     result = []
     for lines, text in zip(pages, plain):
@@ -148,7 +160,7 @@ def runs(image, rect, text):
     """Unbroken level strokes through the middle of a text line, as pixel ranges."""
     width, height, body = image
     scale = DPI / 72
-    x0, y0, x1, y1 = (int(round(v * scale)) for v in rect)
+    x0, y0, x1, y1 = (round(v * scale) for v in rect)
     x0, x1, y0, y1 = max(0, x0), min(width, x1), max(0, y0), min(height, y1)
     tall = y1 - y0
     if tall < 6 or x1 - x0 < 3 or (len(text) > 1 and tall > 4 * (x1 - x0)):
@@ -250,6 +262,9 @@ def strike(text, found, x0, x1):
                 enough = False  # One crossed letter looks much like the letter itself.
         elif all(map(level, part)):
             enough = b - a >= 2.4 * em  # Strokes of two such letters may touch.
+        elif len(part) == 2 and part.isascii() and part.isalpha() and not (border[i] and border[j]):
+            # Two narrow joined glyphs inside a word can share a short horizontal stroke.
+            enough = b - a >= em
         else:
             enough = b - a >= min(1.15 * em, 0.85 * (edges[j] - edges[i]))
         if enough:
@@ -327,9 +342,14 @@ def cells(old, new, lines):
 
 def same_pages(old, new):
     """Pages with the same words, matched in order. Their drawings can be laid side by side."""
+    def key(page):
+        # A running header can have several separately positioned fragments.
+        text = rows(page["lines"], [item["text"] for item in page["lines"]]).splitlines()
+        edge = squeeze("".join(text[:2] + text[-2:]))
+        return re.sub(r"\d+", "#", edge) + "|" + squeeze("".join(text[2:-2]))
+
     sides = [
-        [re.sub(r"\d+", "#", squeeze("".join(x["text"] for x in p["lines"][:2] + p["lines"][-2:])))
-         + "|" + squeeze("".join(x["text"] for x in p["lines"][2:-2])) for p in book]
+        [key(page) for page in book]
         for book in (old, new)
     ]
     matcher = difflib.SequenceMatcher(None, *sides, autojunk=False)
@@ -367,7 +387,7 @@ class Reader:
 
     @staticmethod
     def open(tool, old, new):
-        books = [words(tool, file) if file.suffix.lower() == ".pdf" else None for file in (old, new)]
+        books = [words(tool, file) if file and file.suffix.lower() == ".pdf" else None for file in (old, new)]
         same = same_pages(*books) if all(books) else []
         paired = [{p[side] for p in same} for side in (0, 1)]
         left = list(same)
