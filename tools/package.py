@@ -60,6 +60,7 @@ FILES = (
     "engine/staging.py",
     "engine/dashboard.py",
     "engine/process.py",
+    "engine/win_job.py",
     "engine/progress.py",
     "engine/reviews.py",
     "engine/launch.py",

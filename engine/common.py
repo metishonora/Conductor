@@ -123,6 +123,17 @@ def read_text(file):
         raise Problem(f"{file.name} 읽을 수 없음 · UTF-8과 파일 위치를 확인하세요.") from e
 
 
+def file_move(operation, source, target):
+    """Retry only an atomic move rejected by a Windows share/lock violation."""
+    for attempt in range(6):
+        try:
+            return operation(source, target)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == 5:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 def atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".pending-")
@@ -131,15 +142,7 @@ def atomic(path, text):
             out.write(text)
             out.flush()
             os.fsync(out.fileno())
-        # A browser or Windows indexer may briefly hold the previous HTML open.
-        for attempt in range(6):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:
-                if attempt == 5:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
+        file_move(os.replace, tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
 

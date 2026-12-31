@@ -114,16 +114,17 @@ class Workspace(unittest.TestCase):
     def test_manual_review_midway_isolated_and_unrelated_history_not_sent(self):
         runner.run(self.root, "F01", tid="T01")
         self.assertEqual(len(self.runs()), 2)
+        # A Windows checkout must be reviewed verbatim, including its line endings.
+        source = self.root / "work/LightCtrl/LightCtrl.c"
+        expected = read_text(source).replace("\n", "\r\n")
+        source.write_bytes(expected.encode("utf-8"))
         before = read_text(self.root / "sessions.json")
         with patch("engine.agents.call", wraps=agents.call) as model:
             runner.review(self.root, files=["LightCtrl/LightCtrl.c"], overrides={"effort": "medium"})
             *_, packet, session, _ = model.call_args.args
             self.assertIsNone(session)
             self.assertEqual(set(packet["files"]), {"LightCtrl/LightCtrl.c"})
-            self.assertEqual(
-                packet["files"]["LightCtrl/LightCtrl.c"],
-                read_text(self.root / "work/LightCtrl/LightCtrl.c"),
-            )
+            self.assertEqual(packet["files"]["LightCtrl/LightCtrl.c"], expected)
             for value in ["D01", "담당자 확인", "타임아웃 전이 조건", "SignalRx", "handoff"]:
                 self.assertNotIn(value, encode(packet))
         self.assertEqual(before, read_text(self.root / "sessions.json"))

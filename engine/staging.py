@@ -14,6 +14,7 @@ from .common import (
     LIMIT,
     Problem,
     directory,
+    file_move,
     relative,
     require,
     snapshots,
@@ -182,7 +183,7 @@ def create_exclusive(path, raw):
             stream.flush()
             os.fsync(stream.fileno())
         if os.name == "nt":
-            os.rename(tmp, path)  # Windows rename refuses an existing target.
+            file_move(os.rename, tmp, path)  # Windows rename refuses an existing target.
         else:
             os.link(tmp, path)  # POSIX rename would replace a newly saved user edit.
     except FileExistsError as exc:
@@ -220,7 +221,7 @@ def rollback(root, row, applied):
             swap = moved(root, row, name, "rolled-back")
             swap.parent.mkdir(parents=True, exist_ok=True)
             require(not swap.exists(), "복구 사본을 확인하세요.")
-            os.rename(path, swap)
+            file_move(os.rename, path, swap)
             if hashlib.sha256(swap.read_bytes()).hexdigest() != expected:
                 create_exclusive(path, swap.read_bytes())
                 continue
@@ -250,7 +251,7 @@ def publish(root, row, task, original, staged):
             if original[name]:
                 prior.parent.mkdir(parents=True, exist_ok=True)
                 require(not prior.exists(), "기존 백업을 덮어쓸 수 없습니다.")
-                os.rename(dest, prior)
+                file_move(os.rename, dest, prior)
             try:
                 if original[name]:
                     checked_bytes(prior, original[name]["hash"])
