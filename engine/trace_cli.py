@@ -148,6 +148,14 @@ def describe(view):
                 f"  {run['id']} · {STATES[run['state']]} · {verification[run['verification']]} · 결정 "
                 + (", ".join(run["decisions"]) or "없음")
             )
+            if run.get("checked"):
+                seen = {"passed": "통과", "failed": "실패"}
+                found = [
+                    f"{name} {seen[run['checked'][key]]}"
+                    for key, name in (("build", "빌드"), ("sil", "SIL"))
+                    if run["checked"][key]
+                ]
+                result.append("  직접 확인 · " + ", ".join(found))
             if run.get("changed"):
                 result.append("  변경 · " + ", ".join(run["changed"]))
             if run.get("report"):

@@ -26,6 +26,7 @@ import {
   ProfilePicker,
   FileLink,
   origin,
+  checkedWords,
 } from './common.jsx';
 import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
@@ -222,6 +223,12 @@ function Exchange({ r, t, first }) {
           )}
         </div>
       )}
+      {r.checked && (
+        <div className="mine">
+          <span className="to">직접 확인</span>
+          <p>{[checkedWords(r), r.checked.note].filter(Boolean).join('\n')}</p>
+        </div>
+      )}
     </>
   );
 }
@@ -261,7 +268,7 @@ export function Thread({ t }) {
     // Open at the latest exchange; afterwards follow only when something new is said.
     if (settled.current || talk.length > 1) scroll.current.scrollTop = scroll.current.scrollHeight;
     settled.current = true;
-  }, [tail?.id, tail?.state]);
+  }, [tail?.id, tail?.state, t.history[0]?.checked?.time]);
   return (
     <>
       <div className="scroll" ref={scroll}>
@@ -342,6 +349,13 @@ export function Thread({ t }) {
           {talk.map((r) => (
             <Exchange key={r.id} r={r} t={t} first={r === t.history.at(-1)} />
           ))}
+          {interactive && t.role === 'implementation' && ['done', 'test_failed'].includes(state) && (
+            <div className="acts">
+              <Button onClick={() => open('check', { id: t.id })}>
+                {t.history[0]?.checked ? '빌드, SIL 결과 고치기' : '빌드, SIL 결과 적기'}
+              </Button>
+            </div>
+          )}
           {interactive && (running || job) && (
             <div className="acts">
               {running ? (

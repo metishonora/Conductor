@@ -287,6 +287,16 @@ def result(place):
     return _load(str(place["path"]), place["path"].stat().st_mtime_ns)
 
 
+def kept_reading(root_folder, key):
+    """A finished reading of exactly these two files, or None when it is missing or damaged."""
+    file = root_folder / ".cache" / (key + ".pages.json")
+    try:
+        saved = decode(read_text(file))
+        return saved["reading"] if saved["checksum"] == digest(saved["reading"]) else None
+    except (OSError, ValueError, KeyError, TypeError, Problem):
+        return None
+
+
 def read_pair(place, tool, reader):
     """Read the current document with an optional baseline. Never synthesize a missing version."""
     files = [place["old"], place["new"]]
@@ -297,9 +307,22 @@ def read_pair(place, tool, reader):
         require(
             tool, f"연습 모드에서는 PDF를 읽지 않아요. {pdfs[0].stem}.txt를 함께 넣어 주세요."
         )
-        progress, reading = reader.step(place["id"], tool, *files)
-        if progress:
-            return None, None, progress
+        # The comparison and the analysis need the same slow reading. Draw the pages once.
+        base = place["new"].parent
+
+        def seal():
+            return [f and [f.name, fingerprint(f, fresh=True)] for f in files]
+
+        names = seal()
+        key = digest([FORMAT, tool, names])[:24]
+        reading = kept_reading(base, key)
+        if not reading:
+            progress, reading = reader.step(key, tool, *files)
+            if progress:
+                return None, None, progress
+            require(seal() == names, "판독 중 사양이 바뀌었습니다. 다시 읽으세요.")
+            saved = {"checksum": digest(reading), "reading": reading}
+            atomic(base / ".cache" / (key + ".pages.json"), encode(saved) + "\n")
         raw = [x if y is None else y for x, y in zip(raw, reading["texts"])]
     for file, value in zip(files, raw):
         if file is None:

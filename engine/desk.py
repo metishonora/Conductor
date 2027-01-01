@@ -495,6 +495,10 @@ class Desk:
                 ids,
             )
             return f"{key} 결정을 저장했어요."
+        if action == "check":
+            require(len(tasks) == 1, "한 번에 한 작업을 선택하세요.")
+            records.check(root, b, ds, tasks[0], body)
+            return "확인한 결과를 적었어요."
         if action == "ack":
             require(len(tasks) == 1, "한 번에 한 작업을 확정하세요.")
             t = tasks[0]

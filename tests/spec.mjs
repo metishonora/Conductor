@@ -151,6 +151,28 @@ const code = scene(async ({ p, shot }) => {
   await p.locator('dialog .added').first().waitFor();
   await p.locator('dialog .removed').first().waitFor();
   await shot('spec-code');
+  await p.getByRole('button', { name: '닫기' }).click();
+
+  // The person's own build and SIL result, first good and then bad.
+  const dialog = p.locator('dialog');
+  const row = p.locator('.tree button').filter({ hasText: 'LightCtrl' });
+  const pick = (kind, word) =>
+    dialog.getByRole('group', { name: kind }).getByRole('radio', { name: word }).check();
+  await p.getByRole('button', { name: '빌드, SIL 결과 적기' }).click({ timeout: 15000 });
+  await pick('빌드', '통과');
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await p.getByText('직접 확인').waitFor();
+  await p.getByRole('button', { name: '빌드, SIL 결과 고치기' }).click();
+  await pick('SIL', '실패');
+  await dialog.getByRole('textbox', { name: '메모' }).fill('3번 시험에서 램프가 꺼지지 않음');
+  await shot('spec-check');
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await row.getByText('검증 실패').waitFor();
+  await p.locator('.turn h2').getByText('빌드 통과, SIL 실패').waitFor();
+  await shot('spec-checked');
+  await p.getByRole('button', { name: '빌드, SIL 결과 고치기' }).click();
+  await dialog.getByRole('button', { name: '저장하고 고치게 하기' }).click();
+  await p.locator('.mine').getByText('SIL 실패를 고쳐 주세요.').waitFor();
 });
 // An alert only for something new, only while the person looks elsewhere. The system popup is replaced.
 const alerts = scene(async ({ p }) => {
@@ -186,5 +208,5 @@ const alerts = scene(async ({ p }) => {
 });
 await Promise.all([flow, code, alerts]);
 console.log(
-  'PASS: changes by module, set aside, answer first, assign, start the free one, shared answer, requirement history, changed answer, copied questions, changed code, alerts, 7 audits',
+  'PASS: changes by module, set aside, answer first, assign, start the free one, shared answer, requirement history, changed answer, copied questions, changed code, own build and SIL result, alerts, 7 audits',
 );

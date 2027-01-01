@@ -3,8 +3,9 @@
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
-from engine import agents, coordinator, pdf, records, runner, specs
+from engine import agents, coordinator, pdf, records, runner, specs, study
 from engine.common import BASE, Problem, atomic, read_text
 from tests.test_console import Workspace
 
@@ -274,6 +275,31 @@ class PdfTests(Workspace):
         packet = specs.for_coordinator(self.root, records.load(self.root)[0], "A01", "전체")
         self.assertIn("~~충전", packet["items"][0]["new"])
         self.assertIn("취소선", coordinator.POLICY)
+
+    def test_the_analysis_reuses_the_drawn_pages(self):
+        self.add("2.3", Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다.", "대기 시간은 500 ms 이다."))
+        self.add("2.4", Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다.", "대기 시간은 700 ms 이다."))
+        self.read()
+        b, _ = records.load(self.root)
+        _, place = study.source(self.root, b, "A01", fresh=True)
+        with patch.object(pdf, "launch", side_effect=AssertionError("drawn twice")):
+            raw, reading, progress = specs.read_pair(place, "pdfcraft-cli", pdf.Reader())
+        self.assertIsNone(progress)
+        self.assertIn("700 ms", raw[1])
+        self.assertEqual(raw, reading["texts"])
+        # Another tool, a damaged copy or a changed file is read again.
+        kept = next((self.root / "specs/.cache").glob("*.pages.json"))
+        for spoil in (
+            lambda: kept.write_text(read_text(kept).replace("700", "800"), encoding="utf-8"),
+            lambda: self.add(
+                "2.4", Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다.", "대기 시간은 900 ms 이다.")
+            ).write_bytes(b"%PDF revised"),
+        ):
+            spoil()
+            _, place = study.source(self.root, b, "A01", fresh=True)
+            raw, _, _ = specs.read_pair(place, "pdfcraft-cli", pdf.Reader())
+            self.assertNotIn("800", raw[1])
+        self.assertIn("900 ms", raw[1])
 
     def test_part_of_a_line_and_a_repeated_strike(self):
         old = Sheet("2.1 램프 제어 기능", "대기 시간은 500 ms 이다.", "~~경고음을 울린다.~~", "이력을 기록한다.")

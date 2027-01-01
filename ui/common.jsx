@@ -19,8 +19,21 @@ export const origin = (v) => (v === ANSWERED || v === REQUESTED ? '' : v);
 
 /** Passages without a number carry an internal key that means nothing to a reader. */
 export const numbered = (id) => !/^(U[0-9a-f]{13,14}|FIG-\d+)$/.test(id);
-export const wording = (id, quote) =>
-  numbered(id) && quote.startsWith(id) ? quote.slice(id.length).replace(/^[\s:：|\]]+/, '') : quote;
+export const wording = (id, quote) => {
+  // An id can carry a module name when the document uses one number twice.
+  const shown = quote.match(/^\[?([\w-]+)/)?.[1];
+  return shown && numbered(id) && (id === shown || (/\d/.test(shown) && id.startsWith(shown + '-')))
+    ? quote.slice(quote.indexOf(shown) + shown.length).replace(/^[\s:：|\]]+/, '')
+    : quote;
+};
+const checks = { build: '빌드', sil: 'SIL' };
+const results = { passed: '통과', failed: '실패' };
+/** What the person confirmed outside Conductor, such as '빌드 통과, SIL 실패'. */
+export const checkedWords = (r) =>
+  Object.keys(checks)
+    .filter((k) => r?.checked?.[k])
+    .map((k) => checks[k] + ' ' + results[r.checked[k]])
+    .join(', ');
 
 export const time = (v) =>
   v
@@ -314,8 +327,8 @@ export function standing(d, t, mine) {
       ? '차례 기다림'
       : group === 1 && s === 'done'
         ? '리뷰 중'
-        : group === 4 && t.role === 'implementation' && t.history[0]?.verification !== 'passed'
-          ? '검증 전'
+        : group === 4 && t.role === 'implementation'
+          ? checkedWords(t.history[0]) || (t.history[0]?.verification !== 'passed' ? '검증 전' : '')
           : '';
   const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
   return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };

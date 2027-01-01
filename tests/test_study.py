@@ -123,6 +123,36 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(data["questions"], [])
         self.assertEqual(len(data["requirements"]), 1)
 
+    def test_one_number_used_twice_asks_instead_of_failing(self):
+        def doc(*parts):
+            return "\n".join(f"{i}. SW-C {name}\n{body}" for i, (name, body) in enumerate(parts, 1))
+
+        rx = ("SignalRx", "RX-1 Rule Clear the flag after 500 ms.")
+        lamp = ("LightCtrl", "RX-1 Rule Turn the lamp off.")
+        both = requirements.compile_study([doc(rx), doc(rx, lamp)], ["1.0", "2.0"])
+        self.assertEqual([c["id"] for c in both["changes"]], ["RX-1-LightCtrl"])
+        q = next(q for q in both["questions"] if q["origin"] == "duplicate")
+        self.assertTrue(q["required"])
+        self.assertEqual(q["modules"], ["SignalRx", "LightCtrl"])
+        # Order does not matter, and the one that stays keeps its name.
+        for order in ((lamp, rx), (rx, lamp)):
+            self.assertEqual(
+                requirements.compile_study([doc(rx, lamp), doc(*order)], ["1.0", "2.0"])["changes"], []
+            )
+        gone = requirements.compile_study([doc(rx, lamp), doc(lamp)], ["1.0", "2.0"])
+        self.assertEqual([(c["id"], c["kind"]) for c in gone["changes"]], [("RX-1", "deleted")])
+        self.assertFalse([q for q in gone["questions"] if q["origin"] == "duplicate"])
+        struck = (rx[0], "~~" + rx[1] + "~~")
+        crossed = requirements.compile_study([doc(rx, lamp), doc(struck, lamp)], ["1.0", "2.0"])
+        self.assertEqual([(c["id"], c["kind"]) for c in crossed["changes"]], [("RX-1", "struck")])
+        # Within one module it is only a remark, unless the values disagree.
+        for text, required in (("Turn on.", False), ("Turn on after 400 ms.", True)):
+            data = requirements.compile_study(
+                [None, doc((rx[0], rx[1] + "\nRX-1 State Idle -> " + text))], [None, "2.0"]
+            )
+            q = next(q for q in data["questions"] if q["origin"] == "duplicate")
+            self.assertEqual(q["required"], required)
+
     def test_ambiguous_signal_is_unknown_without_guessing_a_producer(self):
         text = "SW-C SourceA\nA-10 Output Status\nSW-C SourceB\nB-10 Output Status\nSW-C Monitor\nM-10 Input Status"
         data = requirements.compile_study([None, text], [None, "2.0"])

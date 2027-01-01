@@ -3,11 +3,12 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import test_recovery
 from test_console import Workspace
 
-from engine import coverage, records, study
+from engine import agents, coverage, records, study
 from engine.common import Problem
 from engine.desk import Desk
 
@@ -113,6 +114,46 @@ class Changed(Workspace):
         for body in ({"run": "W9999"}, {"run": "../x"}, {}):
             with self.assertRaises(Problem):
                 self.desk.changes(body)
+
+
+class Checked(Workspace):
+    worker = test_recovery.Recovery.worker
+
+    def check(self, run, **kwargs):
+        body = {"build": None, "sil": None, "note": "", **kwargs}
+        return self.submit("check", ["T01"], run=run["id"], **body)
+
+    def test_a_persons_result_decides_until_the_code_changes(self):
+        run = self.worker()
+        self.assertEqual(self.state("T01")["state"], "done")
+        self.check(run, build="passed", sil="failed", note="case 3")
+        self.assertEqual(self.state("T01")["state"], "test_failed")
+        row = self.load()["runs"][-1]
+        self.assertEqual(row["verification"], "unverified")  # The report stays as it was.
+        self.assertEqual(records.verdict(row), "failed")
+        self.check(run, build="passed", sil="passed")
+        self.assertEqual((self.state("T01")["state"], records.verdict(self.load()["runs"][-1])), ("done", "passed"))
+        self.check(run)
+        self.assertNotIn("checked", self.load()["runs"][-1])
+        self.check(run, sil="passed")
+        later = self.worker(lambda folder: (folder / "SignalRx.c").write_bytes(b"/* later */"))
+        self.assertNotIn("checked", self.load()["runs"][-1])
+        for wrong, fields in ((run, {"sil": "passed"}), (later, {"sil": "maybe"})):
+            with self.assertRaises(Problem):
+                self.check(wrong, **fields)
+        self.file.write_bytes(b"/* by hand */")
+        with self.assertRaises(Problem):
+            self.check(later, sil="passed")
+
+    def test_the_next_run_hears_about_the_failure(self):
+        run = self.worker()
+        self.check(run, sil="failed", note="case 3")
+        seen = {}
+        with patch.object(agents, "worker_input", wraps=agents.worker_input) as made:
+            made.side_effect = lambda *a: seen.setdefault("p", real(*a))
+            real = made._mock_wraps
+            self.worker()
+        self.assertEqual(seen["p"]["previous_run"]["user_check"]["note"], "case 3")
 
 
 if __name__ == "__main__":

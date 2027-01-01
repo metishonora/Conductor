@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from . import agents, areas, dashboard, launch, planning, specs, study, tickets
+from . import agents, areas, dashboard, launch, planning, records, specs, study, tickets
 from .common import Problem, encode, label, now, require
 from .process import failure, invoke, log_file, stop_file
 
@@ -120,8 +120,9 @@ def context(root, b, ds, msg):
                 "state": "queued" if t["id"] in queued else t["state"],
                 "summary": report.get("summary", "")[:400],
                 "error": run.get("error"),
-                "verification": run.get("verification"),
-                "evidence": report.get("evidence", "")[:360],
+                "verification": records.verdict(run) if run else None,
+                "checked": run.get("checked"),
+                "evidence": ((run.get("checked") or {}).get("note") or report.get("evidence", ""))[:360],
                 "remaining": report.get("remaining", "")[:360],
                 "decisions": [d["answer"][:500] for d in ds if d["id"] in t["decisions"]][-6:],
             }

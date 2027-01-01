@@ -138,7 +138,7 @@ export function Board() {
     .filter((r) => !r.past)
     .sort((a, b) => b.group - a.group);
   const count = (i) => rows.filter((r) => r.group === i).length;
-  const unverified = rows.filter((r) => r.group === 4 && r.note).length;
+  const unverified = rows.filter((r) => r.group === 4 && r.note === '검증 전').length;
   return (
     <div className="scroll">
       <div className="column wideColumn">

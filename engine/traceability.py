@@ -129,7 +129,7 @@ def details(root, b, ds, task):
         "stamp": tickets.stamp(root, b, ds, task),
         "queued": [j["id"] for j in tickets.waiting(b) if j.get("task") == task["id"]],
         "latest": (
-            {k: latest.get(k) for k in ("id", "state", "changed", "verification", "decisions")}
+            {k: latest.get(k) for k in ("id", "state", "changed", "verification", "checked", "decisions")}
             if latest
             else None
         ),
@@ -264,6 +264,7 @@ def trace(root, b, ds, body):
                     "state",
                     "changed",
                     "verification",
+                    "checked",
                     "decisions",
                     "error",
                     "started",

@@ -27,6 +27,7 @@ from .common import (
 )
 from .settings import template
 
+CHECKS = ("build", "sil")  # What a person can confirm outside Conductor.
 WORK_ROLES = ("analysis", "implementation", "summary")
 
 
@@ -260,9 +261,50 @@ def status(root, b, ds, task):
         return "changed"
     if run["state"] == "blocked":
         return "blocked"
-    if run["verification"] == "failed":
+    if verdict(run) == "failed":
         return "test_failed"
     return "done"
+
+
+def verdict(run):
+    """What is known about the result. What the person checked outranks what an agent reported."""
+    found = [(run.get("checked") or {}).get(k) for k in CHECKS]
+    return "failed" if "failed" in found else "passed" if "passed" in found else run["verification"]
+
+
+def check(root, b, ds, task, body):
+    """Record the person's own build or SIL result on the files exactly as they are now."""
+    row = latest(b, task)
+    require(
+        task["role"] == "implementation"
+        and row
+        and row["id"] == body.get("run")
+        and status(root, b, ds, task) in ("done", "test_failed"),
+        "결과가 바뀌었습니다. 현재 작업을 확인하세요.",
+    )
+    found = {k: body.get(k) for k in CHECKS}
+    note = body.get("note") or ""
+    if any(found.values()):
+        row["checked"] = {**found, "note": label(note, "메모", 2000) if note else "", "time": now()}
+        validate_check(row)
+    else:
+        row.pop("checked", None)
+
+
+def validate_check(row):
+    data = row["checked"]
+    require(
+        isinstance(data, dict)
+        and set(data) == {*CHECKS, "note", "time"}
+        and row["state"] == "done"
+        and row["role"] == "implementation"
+        and all(data[k] in (None, "passed", "failed") for k in CHECKS)
+        and any(data[k] for k in CHECKS)
+        and isinstance(data["note"], str)
+        and len(data["note"]) <= 2000,
+        "직접 확인한 결과의 형식을 확인하세요.",
+    )
+    label(data["time"])
 
 
 def reportfile(root, run):
@@ -450,6 +492,8 @@ def load(root):
         if r["ended"] is not None:
             label(r["ended"])
         require(r["verification"] in ("unverified", "passed", "failed"), "알 수 없는 검증 상태입니다.")
+        if "checked" in r:
+            validate_check(r)
         require(
             isinstance(r["requested"], dict)
             and all(label(r["requested"][k]) for k in ("model", "effort", "driver", "alias")),

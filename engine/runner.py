@@ -478,6 +478,8 @@ def run_one(
                     for k in ("id", "state", "verification", "error", "changed", "decisions", "version")
                 }
                 packet["previous_run"]["status"] = state
+                if last.get("checked"):  # The person built it or ran SIL. This outranks the report.
+                    packet["previous_run"]["user_check"] = last["checked"]
                 packet["handoff_from"] = prior["id"] if prior else None
             expected = tickets.stamp(root, b, ds, t, data) if ticket else None
             r = reserve(

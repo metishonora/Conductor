@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from . import specs
 from .common import digest, label, require, tag
@@ -200,7 +200,59 @@ def validate_model(rows, model):
     return used
 
 
-def group(rows, model=None):
+def name_entries(entries, prior):
+    """One id per entry. A number used for several things keeps its old owner, others get a suffix."""
+    result, taken = {}, set()
+    numbers = defaultdict(list)
+    for sig, entry in entries.items():
+        if entry["numbered"]:
+            numbers[sig[0]].append(sig)
+        else:
+            result[sig] = sig[0]
+    taken.update(numbers, result.values())
+    before = defaultdict(list)
+    for old in (prior or {}).values():
+        if old["numbered"]:
+            before[old.get("number", old["id"])].append(old)
+    for number, sigs in numbers.items():
+        used = set()
+        for fields in (("module", "kind", "signal"), ("module", "kind"), ("module",)):
+            for sig in sigs:
+                match = next(
+                    (
+                        old["id"]
+                        for old in before[number]
+                        if sig not in result
+                        and old["id"] not in used
+                        and all(old[k] == entries[sig][k] for k in fields)
+                    ),
+                    None,
+                )
+                if match:
+                    result[sig] = match
+                    used.add(match)
+        for sig in sigs:
+            if sig in result:
+                continue
+            _, module, kind, signal = sig
+            owner = "common" if module == COMMON else module
+            names = [number, f"{number}-{owner}", f"{number}-{owner}-{kind}"]
+            names += [f"{number}-{owner}-{kind}-{signal}"] if signal else []
+            pick = next(
+                (
+                    n
+                    for n in names
+                    if len(n) <= 63 and n not in used and (n == number or n not in taken)
+                ),
+                "N" + digest(list(sig))[:20],
+            )
+            result[sig] = pick
+            used.add(pick)
+        taken.update(used)
+    return result
+
+
+def group(rows, model=None, prior=None):
     facts, owners, unmapped = discover(rows)
     if model is not None:
         used = validate_model(rows, model)
@@ -220,7 +272,7 @@ def group(rows, model=None):
                 )
         facts = [f for f in facts if f["lines"][0] not in used] + model["facts"]
         unmapped = [n for n in unmapped if n not in used]
-    table, mapping = {}, {}
+    entries, homes = {}, {}
     for fact in sorted(facts, key=lambda f: min(f["lines"])):
         refs = [rows[n - 1] for n in fact["lines"]]
         parts = [unpack(active(r["quote"])) for r in refs]
@@ -231,8 +283,10 @@ def group(rows, model=None):
         require(text and len(text) <= 6000, "요구사항 본문을 확인하세요.")
         explicit = next(iter(keys), None)
         key = tag(explicit) if explicit else "U" + digest([module, kind, text])[:14]
-        line = table.setdefault(
-            key,
+        # The same number can carry several definitions. Keep them all and let a person decide.
+        sig = (key, module, kind, fact["signal"]) if explicit else (key,)
+        line = entries.setdefault(
+            sig,
             {
                 "id": key,
                 "numbered": bool(explicit),
@@ -244,16 +298,21 @@ def group(rows, model=None):
                 "summary": fact["summary"],
             },
         )
-        require(
-            line["module"] == module and line["kind"] == kind and line["signal"] == fact["signal"],
-            "동일한 요구사항 번호의 모듈·분류·신호가 다릅니다. 번호를 확인하세요.",
-        )
         if text not in line["texts"]:
             line["texts"].append(text)
         line["evidence"].extend(refs)
         for n, ref in zip(fact["lines"], refs):
-            mapping[n] = key
+            homes[n] = sig
             owners.setdefault(ref["page"], module)
+    ids = name_entries(entries, prior)
+    shared = {k for k, n in Counter(s[0] for s in entries).items() if n > 1}
+    table = {}
+    for sig, line in entries.items():
+        line["id"] = ids[sig]
+        if sig[0] in shared or ids[sig] != sig[0]:
+            line["number"] = sig[0]
+        table[ids[sig]] = line
+    mapping = {n: ids[sig] for n, sig in homes.items()}
     return table, owners, mapping, [rows[n - 1] for n in unmapped]
 
 
@@ -301,7 +360,20 @@ def changes(old, current, rows, reading, owners, versions):
         if not active(ref["quote"]) and "~~" in ref["quote"]:
             key = unpack(ref["quote"].replace("~~", ""))[0]
             if key:
-                crossed[key] = ref
+                crossed.setdefault(key, []).append(ref)
+
+    def strike_of(prior):
+        """The struck line of this entry. Siblings with the same number are told apart by wording."""
+        refs = crossed.get(prior.get("number", prior["id"]), [])
+        if "number" not in prior:
+            return refs[-1:]
+        texts = {specs.squeeze(t) for t in prior["texts"]}
+        return [
+            r
+            for r in refs
+            if specs.squeeze(unpack(re.sub(r"\s+", " ", r["quote"].replace("~~", "")))[2]) in texts
+        ][-1:]
+
     before, after = versions
     items = []
     for key, value in current.items():
@@ -330,10 +402,10 @@ def changes(old, current, rows, reading, owners, versions):
             items.append(
                 {
                     "id": key,
-                    "kind": "struck" if key in crossed else "deleted",
+                    "kind": "struck" if strike_of(prior) else "deleted",
                     "module": prior["module"],
                     "before": prior["evidence"],
-                    "after": [crossed[key]] if key in crossed else [],
+                    "after": strike_of(prior),
                 }
             )
     for a, b in (reading or {}).get("drawn", []):
@@ -347,7 +419,8 @@ def changes(old, current, rows, reading, owners, versions):
         )
         if not row:
             key = "FIG-" + str(b)
-            require(key not in current, "도면 번호가 요구사항 번호와 겹칩니다.")
+            while key in current:
+                key += "-drawing"
             current[key] = row = {
                 "id": key,
                 "numbered": False,
@@ -394,6 +467,31 @@ def candidates(table, mapping, model, unsure, drawings):
             }
         )
 
+    def values(row):
+        text = " ".join(row["texts"])
+        return set(re.findall(r"\d+(?:\.\d+)?\s*(?:ms|mV|s|V|%|km/h)(?![A-Za-z])", text))
+
+    shared = defaultdict(list)
+    for row in table.values():
+        if row.get("number"):
+            shared[row["number"]].append(row)
+    for number, rows in shared.items():
+        if len(rows) < 2:
+            continue
+        owners = list(
+            dict.fromkeys("공통" if r["module"] == COMMON else str(r["module"]) for r in rows)
+        )
+        apart = len(owners) > 1
+        found = [v for v in map(values, rows) if v]
+        add(
+            [r["id"] for r in rows],
+            f"{number} 번호가 {', '.join(owners)}에 함께 쓰였습니다. 어느 정의를 적용해야 하나요?"
+            if apart
+            else f"{owners[0]} · {number} 번호에 서로 다른 항목이 있습니다. 모두 적용해야 하나요?",
+            "같은 요구사항 번호가 서로 다른 모듈이나 분류에 쓰였습니다.",
+            apart or any(v != found[0] for v in found),
+            "duplicate",
+        )
     for key, row in table.items():
         subject = row["module"] if row["module"] != COMMON else "공통"
         title = (
@@ -479,7 +577,7 @@ def compile_study(raw, versions, reading=None, model=None):
         prior = {"facts": model["prior"], "questions": []}
         model = {k: model[k] for k in ("facts", "questions")}
     old, _, _, old_gaps = group(old_rows, prior)
-    table, owners, mapping, gaps = group(rows, model)
+    table, owners, mapping, gaps = group(rows, model, old)
     items = changes(old, table, rows, reading, owners, versions)
     names = list(dict.fromkeys(v["module"] for v in table.values() if v["module"] not in (COMMON, None)))
     require(len(names) == len({n.casefold() for n in names}), "모듈명의 대소문자를 통일하세요.")

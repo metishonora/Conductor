@@ -80,6 +80,7 @@ def public_run(root, row, model):
             "resumed",
             "handoff_from",
             "verification",
+            "checked",
             "changed",
             "decisions",
             "version",
