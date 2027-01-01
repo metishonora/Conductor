@@ -274,7 +274,14 @@ export function Thread({ t }) {
     // Open at the latest exchange; afterwards follow only when something new is said.
     if (settled.current || talk.length > 1) scroll.current.scrollTop = scroll.current.scrollHeight;
     settled.current = true;
-  }, [tail?.id, tail?.state, tail?.list?.length, tail?.list?.at(-1).state, t.history[0]?.checked?.time]);
+  }, [
+    tail?.id,
+    tail?.state,
+    own[0]?.key,
+    tail?.list?.length,
+    tail?.list?.at(-1).state,
+    t.history[0]?.checked?.time,
+  ]);
   return (
     <>
       <div className="scroll" ref={scroll}>
