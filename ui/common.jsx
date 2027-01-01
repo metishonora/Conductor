@@ -35,6 +35,10 @@ export const checkedWords = (r) =>
     .map((k) => checks[k] + ' ' + results[r.checked[k]])
     .join(', ');
 
+/** The same in a list, where there is room for one thing. */
+const checkedNote = (r) =>
+  r?.checked?.build === 'passed' && r.checked.sil === 'passed' ? '검증 통과' : checkedWords(r);
+
 export const time = (v) =>
   v
     ? new Date(v).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -328,7 +332,7 @@ export function standing(d, t, mine) {
       : group === 1 && s === 'done'
         ? '리뷰 중'
         : group === 4 && t.role === 'implementation'
-          ? checkedWords(t.history[0]) || (t.history[0]?.verification !== 'passed' ? '검증 전' : '')
+          ? checkedNote(t.history[0]) || (t.history[0]?.verification !== 'passed' ? '검증 전' : '')
           : '';
   const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
   return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };

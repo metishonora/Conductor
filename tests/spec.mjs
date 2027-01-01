@@ -162,6 +162,11 @@ const code = scene(async ({ p, shot }) => {
   await pick('빌드', '통과');
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
   await p.getByText('직접 확인').waitFor();
+  await row.getByText('빌드 통과').waitFor();
+  await p.getByRole('button', { name: '빌드, SIL 결과 고치기' }).click();
+  await pick('SIL', '통과');
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await row.getByText('검증 통과').waitFor();
   await p.getByRole('button', { name: '빌드, SIL 결과 고치기' }).click();
   await pick('SIL', '실패');
   await dialog.getByRole('textbox', { name: '메모' }).fill('3번 시험에서 램프가 꺼지지 않음');
