@@ -1,4 +1,4 @@
-"""Conductor Phase 2.4 · local console and coordinator CLI."""
+"""Conductor · local console and coordinator CLI."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from engine import dashboard, launch, records, runner
+from engine import dashboard, launch, records, runner, study, trace_cli
 from engine.common import BASE, ROLES, Problem, decode, encode, read_text, require
 from engine.process import native_argv
 from engine.settings import Settings
@@ -38,11 +38,11 @@ GUARD = [
 
 def parser():
     cli = argparse.ArgumentParser(description="Conductor · 모듈 작업과 독립 리뷰")
-    cli.add_argument(
-        "-w", "--workspace", type=Path, help="작업 폴더 (기본 workspace, demo 명령은 demo)"
-    )
+    cli.add_argument("-w", "--workspace", type=Path, help="작업 폴더 (기본 workspace, demo 명령은 demo)")
     cli.add_argument("--live", action="store_true", help="확인된 사내 CLI 사용. 모의 공간에서는 금지")
     commands = cli.add_subparsers(dest="action", required=True)
+    study.arguments(commands)
+    trace_cli.arguments(commands)
     create = commands.add_parser("init", help="비어 있는 실사용 작업 공간 준비")
     create.add_argument("project")
     create.add_argument("--zsh", action="store_true", help="Zsh의 codex·claude·agy 별칭 또는 함수 사용")
@@ -67,6 +67,7 @@ def parser():
     workers = commands.add_parser("run", help="준비된 작업 실행과 모듈별 자동 리뷰")
     workers.add_argument("feature")
     workers.add_argument("--task")
+    workers.add_argument("--decision", help="이 결정을 아직 반영하지 않은 관련 구현 작업만 실행")
     workers.add_argument("--redo", action="store_true", help="기존 작업 명시적 재실행")
     workers.add_argument("--fresh", action="store_true", help="기존 세션 ID 대신 새 대화로 이어가기")
     workers.add_argument("--instruction", help="지정한 작업에 이번 한 번만 전달할 추가 지시")
@@ -168,6 +169,14 @@ def main(argv=None):
         or Path("demo" if action == "demo" or (action == "serve" and not args.live) else "workspace")
     ).resolve()
     overrides = {k: getattr(args, k) for k in ("model", "effort") if getattr(args, k, None) is not None}
+    if action in ("assign", "answer", "trace"):
+        if action == "assign" and args.sample and not args.workspace:
+            root = Path("demo-trace").resolve()
+        return trace_cli.command(root, args)
+    if action == "study":
+        if args.sample and not args.workspace:
+            root = Path("demo-study").resolve()
+        return study.command(root, args, overrides)
     if action == "doctor":
         from engine.doctor import diagnose
 
@@ -202,9 +211,7 @@ def main(argv=None):
                 records.add_plan(root, b, decode(read_text(args.file)))
                 records.save(root, b)
             else:
-                records.decide(
-                    root, b, ds, args.id, args.answer, args.source, args.tasks, args.replaces
-                )
+                records.decide(root, b, ds, args.id, args.answer, args.source, args.tasks, args.replaces)
     elif action == "stop":
         row = runner.stop(root, args.run_id)
         print(encode(row))
@@ -216,6 +223,7 @@ def main(argv=None):
                 root,
                 args.feature,
                 tid=args.task,
+                decision=args.decision,
                 overrides=overrides,
                 live=args.live,
                 fresh=args.fresh,

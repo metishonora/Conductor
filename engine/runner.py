@@ -7,7 +7,18 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 
-from . import agents, areas, guides, progress, publication, reviews, specs, staging, tickets
+from . import (
+    agents,
+    areas,
+    basis,
+    guides,
+    progress,
+    publication,
+    reviews,
+    specs,
+    staging,
+    tickets,
+)
 from .common import (
     LEVELS,
     Problem,
@@ -49,7 +60,10 @@ def active(b):
 
 
 def task_key(b, t, driver):
-    return "/".join([b["project"], t["feature"], t["module"], t["role"], driver])
+    parts = [b["project"], t["feature"], t["module"], t["role"], driver]
+    if t.get("basis"):
+        parts.extend([t["id"], t["basis"]["study"]])
+    return "/".join(parts)
 
 
 def session_hint(root, b, t, driver, links):
@@ -90,9 +104,7 @@ def previous_session(root, b, t, driver, fresh):
         None,
     )
     if fresh or not previous:
-        require(
-            fresh or key not in data, "이전 세션 기록이 불일치합니다. 확인 후 --fresh를 사용하세요."
-        )
+        require(fresh or key not in data, "이전 세션 기록이 불일치합니다. 확인 후 --fresh를 사용하세요.")
         return key, None
     entry = data.get(key)
     require(
@@ -209,7 +221,9 @@ def dispatch(root, settings, mode, run, packet, previous, simulation):
     with ExitStack() as stack:
         stage = None
         try:
-            isolated = mode == "cli" or run.get("ticket") or (simulation or {}).get("fix")
+            isolated = (
+                mode == "cli" or run.get("basis") or run.get("ticket") or (simulation or {}).get("fix")
+            )
             if isolated and run["role"] != "review":
                 stage = stack.enter_context(staging.prepare(root, run, packet["task"]))
                 run = dict(run, _cwd=stage / "work" / run["module"])
@@ -244,13 +258,17 @@ def finish(root, run, result, error, stage, previous):
                 row["changed"] = [] if stage else changed_files(row, current)
                 if stage:
                     changed_on_disk = changed_files(row, current)
-                    changed_decision = row["decisions"] != [
-                        d["id"] for d in current_decisions(ds, task)
-                    ]
+                    changed_decision = row["decisions"] != [d["id"] for d in current_decisions(ds, task)]
                     if changed_on_disk or changed_decision:
                         row["superseded"] = True
                     require(not changed_on_disk, "실행 중 원본이 변경되어 덮어쓰지 않았습니다.")
                     require(not changed_decision, "실행 중 적용할 결정이 바뀌어 원본을 유지했습니다.")
+                    if task.get("basis"):
+                        try:
+                            basis.assert_ready(root, b, ds, task)
+                        except (OSError, Problem):
+                            row["superseded"] = True
+                            raise
                     original = current
                     current = staging.collect(stage, task, row["before"])
                     proposed = changed_files(row, current)
@@ -392,15 +410,22 @@ def run_one(
     instruction=None,
     simulation=None,
     ticket=None,
+    expected_stamp=None,
 ):
     with ExitStack() as stack:
         with transaction(root) as (b, ds):
             mode = b["mode"]
             t = next((t for t in b["tasks"] if t["id"] == tid), None)
             require(t, "작업이 없습니다.")
+            if expected_stamp:
+                require(
+                    tickets.stamp(root, b, ds, t) == expected_stamp,
+                    "실행 전에 작업 또는 결정이 바뀌었습니다. 다시 확인하세요.",
+                )
             settings = Settings(root)
             request = settings.resolve(t["role"], t["module"], overrides)
             settings.preflight(mode, live, request)
+            analysis = basis.assert_ready(root, b, ds, t)
             state = status(root, b, ds, t)
             require(state != "question", "먼저 담당자 답변을 확정하세요.")
             require(state != "running", "해당 작업은 실행 중입니다.")
@@ -439,8 +464,10 @@ def run_one(
                 ds,
                 handoff,
                 guides.compose(root, t["role"], areas.of_task(b, t)),
-                specs.for_task(root, b, t),
+                None if analysis else specs.for_task(root, b, t),
             )
+            if analysis:
+                packet["specification"] = basis.packet(analysis, t, ds)
             if instruction is not None:
                 instruction = label(instruction, "추가 지시")
                 packet["instruction"] = instruction
@@ -473,8 +500,9 @@ def run_one(
                 changed=[],
                 decisions=[d["id"] for d in packet["decisions"]],
                 before={p: v["hash"] if v else None for p, v in data.items()},
+                **({"basis": t["basis"]} if analysis else {}),
             )
-            if mode == "cli" or ticket or (simulation or {}).get("fix"):
+            if analysis or mode == "cli" or ticket or (simulation or {}).get("fix"):
                 r["stage_id"] = r["id"]
                 if prev:
                     prior_run = next(
@@ -589,6 +617,7 @@ def review(
 
 def acknowledge(root, b, ds, t, stamp):
     """Record a user's own version without claiming an agent ran or tests passed."""
+    basis.assert_ready(root, b, ds, t)
     require(
         t["role"] == "implementation" and status(root, b, ds, t) == "changed",
         "직접 수정한 구현 작업을 선택하세요.",
@@ -630,6 +659,7 @@ def acknowledge(root, b, ds, t, stamp):
             feature=t["feature"],
             role=t["role"],
             manual=True,
+            **({"basis": t["basis"]} if t.get("basis") else {}),
             decisions=ids,
             changed=changes,
             after={k: v["hash"] for k, v in data.items()},
@@ -646,6 +676,7 @@ def run(
     feature,
     *,
     tid=None,
+    decision=None,
     overrides=None,
     live=False,
     redo=False,
@@ -657,17 +688,41 @@ def run(
         tid or not (redo or fresh or overrides or instruction is not None),
         "개별 실행 옵션은 --task와 함께 지정하세요.",
     )
+    require(decision is None or (decision and not tid), "결정 실행은 --task와 함께 쓸 수 없습니다.")
+    confirmed = {}
     with transaction(root) as (b, ds):
         tasks = tasks_for(b, feature)
         if tid:
             tasks = [t for t in tasks if t["id"] == tid]
             require(tasks, "이 기능에 속하지 않은 작업입니다.")
+        elif decision:
+            linked = [
+                t
+                for t in tasks
+                if t.get("basis")
+                and any(d["id"] == decision and d.get("link") for d in current_decisions(ds, t))
+            ]
+            require(linked, "이 기능에 적용할 최신 사양 결정 번호를 확인하세요.")
+            tasks = []
+            for t in linked:
+                last = latest(b, t)
+                if last and decision in last["decisions"]:
+                    continue
+                if status(root, b, ds, t) not in ("ready", "changed"):
+                    continue
+                require(
+                    not any(j.get("task") == t["id"] for j in tickets.waiting(b)),
+                    "이 결정의 작업이 대기 중입니다. 대기 요청부터 확인하세요.",
+                )
+                confirmed[t["id"]] = tickets.stamp(root, b, ds, t)
+                tasks.append(t)
         else:
             tasks = [t for t in tasks if status(root, b, ds, t) == "ready"]
         settings = Settings(root)
         groups = {}
         # Preflight every scheduled profile before the first process starts.
         for t in tasks:
+            basis.assert_ready(root, b, ds, t)
             profile = settings.resolve(t["role"], t["module"], overrides)
             settings.preflight(b["mode"], live, profile)
             previous_session(root, b, t, profile["driver"], fresh)
@@ -675,6 +730,8 @@ def run(
         targets = reviews.groups(tasks_for(b, feature))
         review_modules = []
         for (_, module), impl in targets.items():
+            if decision and module not in groups:
+                continue
             if tid and tid not in {t["id"] for t in impl}:
                 continue
             if module not in groups and not reviews.ready(root, b, ds, impl):
@@ -691,7 +748,8 @@ def run(
                 t["id"],
                 overrides,
                 live=live,
-                redo=redo,
+                redo=redo or bool(decision),
+                expected_stamp=confirmed.get(t["id"]),
                 fresh=fresh,
                 instruction=instruction,
                 simulation=(simulations or {}).get(t["id"]),

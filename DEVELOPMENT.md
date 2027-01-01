@@ -1,6 +1,6 @@
 # 개발과 재현
 
-[Phase 2.4 구현 근거](IMPLEMENTATION_RATIONALE.md) · [합성 상태와 화면 연결](PHASE24.md)
+[구현 근거](IMPLEMENTATION_RATIONALE.md) · [작업과 리뷰](PHASE24.md) · [사양 분석](PHASE30.md) · [질의와 인계](PHASE31.md)
 
 제품 실행에는 Python 3.9 이상과 브라우저가 필요합니다. 런타임은 표준 라이브러리와 동봉한 TOML 파서로 구성됩니다. UI 소스 변경과 브라우저 및 대체 CLI 시험에는 Node.js를 사용합니다. Zsh 시험에는 Zsh 5.9를 사용했습니다.
 
@@ -24,6 +24,8 @@
 | `engine/pdf.py` | pdfcraft-cli 실행, 글자 위를 지나는 취소선 찾기, 그림 비교. 판정을 바꾸면 `specs.FORMAT`을 올림 |
 | `engine/specs.py` / `ui/changes.jsx` | 사양 두 버전의 비교, 변경별 담당 스레드와 제외 표시. 비교 방식을 바꾸면 `FORMAT`을 올림 |
 | `engine/areas.py` | 사양 문서별 코디네이터, 모듈 소유, 프로젝트 공통 사양 버전. 기록에서는 `areas`와 기능의 `area`, `release` |
+| `engine/study.py` / `requirements.py` / `analyst.py` | 사양 판독본과 근거, 버전 비교, 필수·참고 질의, 명시적 분석 모델 호출 |
+| `engine/basis.py` / `traceability.py` / `trace_cli.py` | 모듈별 근거와 확정 답변 연결, 적용 전 조건 확인, 요구사항별 실행 이력, CLI |
 | `ui/board.jsx` / `roles.jsx` | 코디네이터에 매달린 스레드 지도, 역할별 모델과 지침 편집 |
 | `ui/coordinator.jsx` / `thread.jsx` / `turn.jsx` | 코디네이터 대화, 작업 한 건, 사용자가 답할 한 건. `common.jsx`의 `turns()`가 답할 일의 종류와 순서를 정함 |
 | `tools/package.py` | 새 시험용 작업 폴더에서 미리보기 생성, 허용 목록으로 배포, 압축 해제 검사 |
@@ -37,9 +39,11 @@ node ui/build.mjs
 python3 -BS -m unittest discover -s tests -v
 python3 -BS tests/loopback.py
 python3 -BS tests/phase24.py --samples
+python3 -BS tests/phase31.py --all
 python3 -BS check.py
 node tests/ui.mjs
 node tests/dashboard.mjs
+node tests/trace.mjs
 python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 ```
 
@@ -50,6 +54,7 @@ python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 - `main`은 엔진, CLI 연결, 문서를 포함한 기준 브랜치입니다.
 - `conversation-first-ui`는 화면 전용 작업 브랜치입니다. 화면에 필요한 엔진 변경은 여기서 함께 고칩니다.
 - `phase-2.4`에는 `conversation-first-ui`의 `aa056c2`까지 병합했습니다. 후속 UI 커밋은 자동으로 반영되지 않습니다.
+- `phase-3.0`은 2.4 안정화까지 포함합니다. `phase-3.1`은 3.0에서 이어집니다. 이후 UI를 반영할 때 `ui/turn.jsx`의 답변 식별자·대상 재확인, `ui/common.jsx`의 공유 질의 집계와 원본 변경 차단을 유지하세요.
 - `Conductor.html`과 `assets/app.html`은 생성 파일입니다. 충돌하면 손으로 풀지 말고 다시 만듭니다.
 
 ## Git 전달

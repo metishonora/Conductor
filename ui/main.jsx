@@ -6,6 +6,7 @@ import {
   useApp,
   Button,
   turns,
+  distinctTurns,
   groups,
   standing,
   active,
@@ -107,7 +108,7 @@ function Tree({ area }) {
   );
 }
 function Sidebar() {
-  const { d, mine, page, area, go, open, interactive, menu } = useApp();
+  const { d, mine, inbox, page, area, go, open, interactive, menu } = useApp();
   const here = (name) => (page === name ? 'page' : undefined);
   const list = areasOf(d);
   return (
@@ -120,7 +121,7 @@ function Sidebar() {
       </button>
       <nav aria-label="코디네이터와 스레드">
         {list.map((key) => {
-          const own = mine.filter((x) => areaOf(d, x.t) === key);
+          const own = inbox.filter((x) => areaOf(d, x.t) === key);
           const waitingFor = new Set(own.map((x) => x.t.id)).size;
           const busyNow = threadsOf(d, key).some((t) => standing(d, t, mine).group === 1);
           const open = key === area;
@@ -199,6 +200,7 @@ function App() {
   }, [lead]);
   const title = task?.module || { '~board': '현황', '~roles': '역할과 지침' }[page] || areaName(d, lead);
   const mine = useMemo(() => turns(d, skipped), [d, skipped]);
+  const inbox = useMemo(() => distinctTurns(mine), [mine]);
 
   useEffect(() => {
     if (interactive) kept.set(said);
@@ -206,8 +208,8 @@ function App() {
   useEffect(() => passed.set(skipped), [skipped]);
   useEffect(() => {
     document.title =
-      (mine.length ? '(' + mine.length + ') ' : '') + (task?.module || d.project) + ' - Conductor';
-  }, [mine.length, task?.module, d.project]);
+      (inbox.length ? '(' + inbox.length + ') ' : '') + (task?.module || d.project) + ' - Conductor';
+  }, [inbox.length, task?.module, d.project]);
   useEffect(() => {
     const listen = () => setHash(route());
     window.addEventListener('hashchange', listen);
@@ -365,6 +367,7 @@ function App() {
   const value = {
     d,
     mine,
+    inbox,
     page,
     go,
     open,
@@ -403,7 +406,7 @@ function App() {
               {menu ? <X size={20} /> : <Menu size={20} />}
             </button>
             <span>{title}</span>
-            {mine.length > 0 && <span className="note">내 차례 {mine.length}</span>}
+            {inbox.length > 0 && <span className="note">내 차례 {inbox.length}</span>}
           </div>
           {!interactive && (
             <p className="strip">{day(d.time)}에 저장한 화면이에요. 보기만 할 수 있어요.</p>

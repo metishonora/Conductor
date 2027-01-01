@@ -111,6 +111,12 @@ def prompt(packet):
         if "files" in packet
         else "현재 작업 폴더가 담당 모듈 루트다. 구현 역할만 files를 수정한다. context는 읽기 전용이다. 나머지 역할은 읽기 전용이다. 결정이 과거 대화보다 우선한다."
     )
+    if "specification" in packet:
+        instruction += (
+            " specification의 common과 requirements는 현재 범위이고 dependencies는 읽기 전용 연관 규칙이다."
+            " retired와 취소선 문구는 삭제 이력이다. 확정한 결정이 충돌 문구와 이전 보고보다 우선한다."
+            " 필수 질의가 미해결이면 추측하지 말고 보류한다. 근거에는 관련 요구사항 ID를 적는다."
+        )
     return (
         packet["instructions"]
         + "\n"
@@ -170,7 +176,7 @@ def checked_session(value):
     return value
 
 
-def command(settings, profile, session, write, review=False, schema=None, *, marker=None):
+def command(settings, profile, session, write, review=False, schema=None, *, marker=None, contract=None):
     driver = profile["driver"]
     exe = settings.command(driver)
     if session:
@@ -229,7 +235,7 @@ def command(settings, profile, session, write, review=False, schema=None, *, mar
         # Print mode denies edits unless a permission mode allows them.
         cmd += ["--permission-mode", "acceptEdits"]
     if schema:
-        cmd += ["--json-schema", encode(schema_of(review))]
+        cmd += ["--json-schema", encode(contract if contract is not None else schema_of(review))]
     # The role guide replaces skills installed for the person.
     cmd += ["--disable-slash-commands"]
     if review:
@@ -287,8 +293,7 @@ def parse_output(raw, driver, old):
                 # Retry notices alone are never proof of success.
                 message = item.get("message")
                 require(
-                    isinstance(message, str)
-                    and re.match(r"^\s*reconnecting\b", message, re.IGNORECASE),
+                    isinstance(message, str) and re.match(r"^\s*reconnecting\b", message, re.IGNORECASE),
                     "Codex 오류로 작업을 확정할 수 없습니다.",
                 )
             elif kind in ("turn.failed", "turn.cancelled", "turn.aborted", "thread.failed"):

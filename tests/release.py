@@ -72,7 +72,7 @@ runpy.run_path('start.py',run_name='__main__')"""
 
 
 def verify(tmp):
-    name = "Conductor-Phase2.4"
+    name = "Conductor-Phase3.1"
     for folder in (name, name + "-preview"):
         path = BASE / (folder + ".zip")
         print(path.name, hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)

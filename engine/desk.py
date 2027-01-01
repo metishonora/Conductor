@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from . import (
     agents,
     areas,
+    basis,
     coordinator,
     dashboard,
     drafts,
@@ -19,7 +20,9 @@ from . import (
     reviews,
     runner,
     specs,
+    study,
     tickets,
+    traceability,
 )
 from .common import (
     ROLES,
@@ -245,6 +248,7 @@ class Desk:
             except (Problem, OSError) as exc:
                 model["errors"].append(str(exc) if isinstance(exc, Problem) else "지침 파일을 확인하세요.")
             model["specs"] = specs.status(self.root, b)
+            model["studies"] = study.status(self.root, b)
             if self.warning:
                 model["errors"].append(self.warning)
             return model
@@ -313,6 +317,12 @@ class Desk:
         with records.transaction(self.root) as (b, _):
             return specs.view(b, area, place, data)
 
+    def study(self, body):
+        return study.inspect(self.root, body)
+
+    def trace(self, body):
+        return traceability.read(self.root, body)
+
     def compare(self, body):
         require(isinstance(body, dict) and set(body) == {"run"}, "비교할 실행 번호를 확인하세요.")
         return drafts.compare(self.root, body["run"])
@@ -341,6 +351,8 @@ class Desk:
         action = body.get("action")
         options = body.get("profile", {})
         check_options(options)
+        if action in ("assignStudy", "answerQuestion"):
+            return traceability.record(root, b, ds, body)
         if action in ("plan", "discardPlan"):
             feature, ids = planning.commit(root, b, body)
             if not feature:
@@ -439,6 +451,10 @@ class Desk:
             "대상 파일 또는 작업 상태가 변경됐습니다. 다시 확인하세요.",
         )
         if action == "decide":
+            linked = traceability.from_card(root, b, ds, body, tasks)
+            if linked:
+                coordinator.append(d, "system", linked["message"], ids)
+                return linked
             number = len(ds) + 1
             while any(x["id"] == f"D{number:02d}" for x in ds):
                 number += 1
@@ -494,6 +510,7 @@ class Desk:
         briefs = {k: label(v, "스레드 지시") for k, v in briefs.items()}
         settings = Settings(root)
         for t in tasks:
+            basis.assert_ready(root, b, ds, t)
             state = records.status(root, b, ds, t)
             require(state != "missing", t["module"] + " 폴더에 대상 파일을 준비하세요.")
             require(

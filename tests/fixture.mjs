@@ -151,7 +151,32 @@ if (packet.request) {
   assert.equal(packet.decisions[0].id, 'D01');
   assert.equal(packet.decisions[0].tasks, undefined);
   const input = readFileSync(file, 'utf8');
-  if (resume) {
+  if (packet.specification) {
+    const spec = packet.specification;
+    assert.equal(spec.id, task.basis.study);
+    assert.equal(spec.version, '2.0');
+    assert.equal(spec.questions[0].decision, 'D01');
+    assert.equal(packet.decisions[0].answer, '400 ms');
+    assert.equal(packet.spec_changes, undefined);
+    assert.ok(spec.common.some((r) => r.id === 'SYS-001'));
+    const fact = [...spec.requirements, ...spec.dependencies].find((r) => r.id === 'RX-030');
+    assert.deepEqual(
+      fact.evidence.map((r) => [r.version, r.page]),
+      [
+        ['2.0', 2],
+        ['2.0', 2],
+      ],
+    );
+    assert.doesNotMatch(prompt, /MIR-030|DL-040|DIM-030/);
+    if (task.module === 'LightCtrl') {
+      assert.doesNotMatch(prompt, /RX-040/);
+      assert.equal(spec.interfaces[0].signal, 'RxValid');
+    } else {
+      assert.equal(task.module, 'SignalRx');
+      assert.doesNotMatch(prompt, /LC-030/);
+    }
+  }
+  if (resume || (packet.specification && driver === 'antigravity')) {
     assert.equal(packet.handoff.summary, task.module + ' 완료');
     assert.match(input, /fixture result/);
   } else {

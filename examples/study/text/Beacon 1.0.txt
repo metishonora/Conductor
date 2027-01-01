@@ -1,0 +1,74 @@
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+1. Common
+Note Shared rules apply to all five components.
+ID KIND DEFINITION
+SYS-001 Rule Evaluate control logic every 10 ms.
+SYS-002 Rule All Boolean outputs use 0 for false and 1 for true.
+Component index
+Index SignalRx 02
+Index LightCtrl 03
+Index Dimmer 04
+Index DoorLock 05 - 06
+Index MirrorCtrl 07
+SYNTHETIC DATA / NOT FOR VEHICLE USE 01 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+2. SW-C SignalRx
+Note Frame age is measured in milliseconds.
+ID KIND DEFINITION
+RX-001 Role Check frame freshness and expose reception validity.
+RX-010 Input FrameCrcOk | Boolean | bus frame check
+RX-020 Output RxValid | Boolean | reception validity
+RX-030 Rule Clear RxValid at age >= 500 ms after the last valid frame.
+RX-040 State Listening -> Tracking on the first valid frame.
+RX-050 Rule Latch a debug flag for the remainder of the ignition cycle.
+RX-060 State Tracking -> Listening when RxValid becomes false.
+SYNTHETIC DATA / NOT FOR VEHICLE USE 02 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+3. SW-C LightCtrl
+Note Use the port value supplied by the receiving component.
+ID KIND DEFINITION
+LC-001 Role Control the automatic lighting request.
+LC-010 Input RxValid | Boolean | from SignalRx
+LC-011 Input LampMode | enum | driver selection
+LC-020 Output AutoLamp | Boolean | automatic light request
+LC-030 Rule Set AutoLamp only when RxValid is true and LampMode is AUTO.
+LC-040 State Active -> Off when RxValid becomes false.
+SYNTHETIC DATA / NOT FOR VEHICLE USE 03 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+4. SW-C Dimmer
+Note Thresholds are compared to the filtered supply.
+ID KIND DEFINITION
+DIM-001 Role Limit backlight intensity under low supply voltage.
+DIM-010 Input SupplyMv | uint16 | supply voltage in mV
+DIM-020 Output Brightness | uint8 | backlight percentage
+DIM-030 State Normal -> Limited below 9000 mV.
+DIM-040 State Limited -> Normal after 1 s at or above 9500 mV.
+DIM-060 Rule Record the supply minimum at shutdown.
+SYNTHETIC DATA / NOT FOR VEHICLE USE 04 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+5. SW-C DoorLock
+Note The service path is defined by the drawing.
+ID KIND DEFINITION
+DL-001 Role Request automatic locking when the vehicle moves.
+DL-010 Input SpeedKph | uint16 | vehicle speed
+DL-011 Input DoorClosed | Boolean | door contact
+DL-020 Output LockRequest | Boolean | central locking request
+DL-030 State Unlocked -> Locked when DoorClosed is true and SpeedKph > 15.
+DL-040 Rule See the state diagram on the following page for service mode.
+SYNTHETIC DATA / NOT FOR VEHICLE USE 05 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+6. SW-C DoorLock
+Note State diagram for the service path.
+Locked Service
+Figure 1 Service transition
+SYNTHETIC DATA / NOT FOR VEHICLE USE 06 / 07
+BEACON    /    FUNCTIONAL SPECIFICATION REV   1.0
+7. SW-C MirrorCtrl
+Note A diagnostic label has no effect on the fold command.
+ID KIND DEFINITION
+MIR-001 Role Fold the exterior mirrors on a park request.
+MIR-010 Input ParkRequest | Boolean | driver park request
+MIR-020 Output MirrorFold | Boolean | fold command
+MIR-030 State Open -> Folded after ParkRequest stays true for 200 ms.
+MIR-040 Rule Clear MirrorFold automatically at the end of the cycle.
+SYNTHETIC DATA / NOT FOR VEHICLE USE 07 / 07

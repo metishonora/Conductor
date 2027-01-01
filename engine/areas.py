@@ -50,7 +50,9 @@ def foreign(b, key):
 def own(b, key, names):
     taken = foreign(b, key)
     clash = next((n for n in names if n.casefold() in taken), None)
-    require(clash is None, f"{clash} 모듈은 {title(b, taken.get((clash or '').casefold()))}에 속해 있습니다.")
+    require(
+        clash is None, f"{clash} 모듈은 {title(b, taken.get((clash or '').casefold()))}에 속해 있습니다."
+    )
 
 
 def save(b, body):
@@ -88,6 +90,9 @@ def remove(root, b, key):
         "스레드가 있는 코디네이터는 지울 수 없습니다.",
     )
     require(
+        not any(r["area"] == key for r in b.get("studies", [])), "분석 기록이 있는 코디네이터입니다."
+    )
+    require(
         not any(m.get("area") == key for m in b.get("desk", {}).get("messages", [])),
         "대화가 있는 코디네이터는 지울 수 없습니다.",
     )
@@ -102,9 +107,25 @@ def validate(b):
     require(len(keys) == len(set(keys)), "코디네이터 번호가 중복됩니다.")
     for a in rows:
         label(a.get("title"), "코디네이터 이름", 60)
-    require(
-        isinstance(b.get("release", ""), str) and len(b.get("release", "")) <= 40, "사양 버전 오류"
-    )
+    studies = b.get("studies", [])
+    require(isinstance(studies, list), "분석 목록 오류")
+    seen = set()
+    for row in studies:
+        require(isinstance(row, dict) and row.get("area") in keys, "분석의 코디네이터를 확인하세요.")
+        key = tag(row.get("id"))
+        require(
+            key not in seen
+            and isinstance(row.get("counts"), dict)
+            and all(
+                isinstance(row.get(k), str) and len(row[k]) == 64
+                for k in ("checksum", "request", "document")
+            )
+            and row.get("mode") in ("local", "model")
+            and all(k in row for k in ("from", "to", "created")),
+            "분석 기록 형식 오류",
+        )
+        seen.add(key)
+    require(isinstance(b.get("release", ""), str) and len(b.get("release", "")) <= 40, "사양 버전 오류")
     for f in b["features"]:
         check(b, f.get("area"))
         require(isinstance(f.get("release", ""), str), "사양 버전 오류")

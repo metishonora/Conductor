@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Conductor-Phase2.4"
+NAME = "Conductor-Phase3.1"
 SKILL = "final-code-review"
 SKILL_FILES = ("SKILL.md", "agents/openai.yaml")
 FILES = (
@@ -27,6 +27,8 @@ FILES = (
     "ZSH.md",
     "VALIDATION.md",
     "PHASE24.md",
+    "PHASE30.md",
+    "PHASE31.md",
     "check.py",
     "pdf_check.py",
     "conductor.py",
@@ -44,6 +46,8 @@ FILES = (
     "templates/guides/summary.md",
     "engine/__init__.py",
     "engine/agents.py",
+    "engine/analyst.py",
+    "engine/basis.py",
     "engine/common.py",
     "engine/coordinator.py",
     "engine/desk.py",
@@ -52,6 +56,10 @@ FILES = (
     "engine/guides.py",
     "engine/areas.py",
     "engine/specs.py",
+    "engine/study.py",
+    "engine/requirements.py",
+    "engine/trace_cli.py",
+    "engine/traceability.py",
     "engine/pdf.py",
     "engine/publication.py",
     "engine/planning.py",
@@ -80,6 +88,7 @@ FILES = (
     "examples/F02.json",
     "examples/F03.json",
     *(f"examples/specs/{name} {v}.txt" for name in ("Light", "Body") for v in ("2.3", "2.4")),
+    *(f"examples/study/text/Beacon {v}.txt" for v in ("1.0", "2.0")),
     *(
         f"examples/work/{mod}/{mod}.c"
         for mod in ("SignalRx", "LightCtrl", "DoorLock", "MirrorCtrl", "WiperCtrl")
@@ -191,6 +200,9 @@ def audit(folder):
         "--source",
         "합성 시험",
     )
+    # The bundled specification samples and every module they need must be in the archive.
+    run(folder, "conductor.py", "study", "--sample")
+    run(folder, "conductor.py", "assign", "--sample")
 
 
 def build():
@@ -213,7 +225,7 @@ def build():
         (preview / "Conductor.html").write_bytes(html.read_bytes())
         (preview / "START.txt").write_bytes(
             (
-                "Conductor Phase 2.4 · 읽기 전용 미리보기\r\n\r\n"
+                "Conductor Phase 3.1 · 읽기 전용 미리보기\r\n\r\n"
                 "압축을 풀고 Conductor.html을 Edge 또는 Chrome에서 여세요.\r\n"
                 "합성 예시 5개와 코드 리뷰, 결정 기록을 볼 수 있습니다.\r\n"
                 "대화, 실행 및 중지는 전체 패키지의 start.py에서만 사용할 수 있습니다.\r\n"

@@ -17,7 +17,7 @@ from pathlib import Path
 from . import areas
 from .common import Problem, atomic, decode, digest, encode, read_text, require
 
-FORMAT = 2  # Raise when the comparison below changes, so that stored results are rebuilt.
+FORMAT = 3  # Raise when the comparison below changes, so that stored results are rebuilt.
 SIZE = 200 * 1024 * 1024
 SIDE = 6000
 EDGE = 3
@@ -75,7 +75,7 @@ def pair(root, title, release):
 
 
 @lru_cache(maxsize=256)
-def _hash(name, size, modified):
+def _hash(name, size, modified, changed, identity):
     value = hashlib.sha256()
     with open(name, "rb") as file:
         for block in iter(lambda: file.read(1 << 20), b""):
@@ -83,10 +83,12 @@ def _hash(name, size, modified):
     return value.hexdigest()
 
 
-def fingerprint(file):
+def fingerprint(file, *, fresh=False):
     info = file.stat()
+    require(file.resolve() == file.absolute() and file.is_file(), "사양 파일 경로를 확인하세요.")
     require(info.st_size <= SIZE, f"{file.name} 파일이 너무 큽니다.")
-    return _hash(str(file), info.st_size, info.st_mtime_ns)
+    calculate = _hash.__wrapped__ if fresh else _hash
+    return calculate(str(file), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
 
 
 def pages(raw):
@@ -196,7 +198,7 @@ def compare(old, new):
             # A run of new or deleted sections is one change per section.
             rows, first, last = (b, b1, b2) if b1 < b2 else (a, a1, a2)
             cuts = [first] + [i for i in range(first + 1, last) if is_heading(rows[i][0])] + [last]
-            for x, y in zip(cuts, cuts[1:]):
+            for x, y in zip(cuts, cuts[1:]):  # noqa: RUF007 - Python 3.9
                 blocks.append([a1, a1, x, y] if b1 < b2 else [x, y, b1, b1])
     items = []
     for a1, a2, b1, b2 in blocks:
@@ -263,7 +265,7 @@ def locate(root, b, area, release=None):
     if not new or not before:
         return {"to": release, "from": before, "new": new, "old": None, "path": None}
     old = found[before]
-    key = digest([FORMAT, fingerprint(old), fingerprint(new)])[:24]
+    key = digest([FORMAT, old.name, fingerprint(old), new.name, fingerprint(new)])[:24]
     return {
         "to": release,
         "from": before,
@@ -285,6 +287,30 @@ def result(place):
     return _load(str(place["path"]), place["path"].stat().st_mtime_ns)
 
 
+def read_pair(place, tool, reader):
+    """Read the current document with an optional baseline. Never synthesize a missing version."""
+    files = [place["old"], place["new"]]
+    pdfs = [f for f in files if f and f.suffix.lower() == ".pdf"]
+    reading = None
+    raw = [None if not f or f in pdfs else read_text(f) for f in files]
+    if pdfs:
+        require(
+            tool, f"연습 모드에서는 PDF를 읽지 않아요. {pdfs[0].stem}.txt를 함께 넣어 주세요."
+        )
+        progress, reading = reader.step(place["id"], tool, *files)
+        if progress:
+            return None, None, progress
+        raw = [x if y is None else y for x, y in zip(raw, reading["texts"])]
+    for file, value in zip(files, raw):
+        if file is None:
+            continue
+        require(
+            len(squeeze(value)) >= 20,
+            f"{file.name}에서 글자를 찾지 못했습니다. 그림으로만 된 문서인지 확인하세요.",
+        )
+    return raw, reading, None
+
+
 def build(root, b, area, tool, reader):
     """Read both documents outside a record transaction. Returns progress while pages remain."""
     place = locate(root, b, area)
@@ -294,24 +320,12 @@ def build(root, b, area, tool, reader):
     require(place["old"], f"비교할 이전 버전의 {title} PDF를 작업 폴더의 specs에 넣어 주세요.")
     if result(place):
         return place, result(place), None
-    files = [place["old"], place["new"]]
-    pdfs = [f for f in files if f.suffix.lower() == ".pdf"]
-    reading = None
-    raw = [None if f in pdfs else read_text(f) for f in files]
-    if pdfs:
-        require(
-            tool, f"연습 모드에서는 PDF를 읽지 않아요. {pdfs[0].stem}.txt를 함께 넣어 주세요."
-        )
-        progress, reading = reader.step(place["id"], tool, *files)
-        if progress:
-            return place, None, progress
-        raw = [x if y is None else y for x, y in zip(raw, reading["texts"])]
-    for file, value in zip(files, raw):
-        require(
-            len(squeeze(value)) >= 20,
-            f"{file.name}에서 글자를 찾지 못했습니다. 그림으로만 된 문서인지 확인하세요.",
-        )
-        if file in pdfs:  # What was read, so that a person can check it.
+    raw, reading, progress = read_pair(place, tool, reader)
+    if progress:
+        return place, None, progress
+    require(locate(root, b, area) == place, "판독 중 사양이 바뀌었습니다. 다시 읽으세요.")
+    for file, value in zip([place["old"], place["new"]], raw):
+        if file.suffix.lower() == ".pdf":
             atomic(folder(root) / ".cache" / (file.stem + ".read.txt"), value)
     data = compare(*raw)
     if reading:

@@ -102,6 +102,7 @@ def public_run(root, row, model):
             "session_notice",
             "guide",
             "recovered",
+            "basis",
         )
     }
     if row.get("brief"):
@@ -142,9 +143,22 @@ def blocker(report):
 
 
 def build_model(root, b, ds):
+    from . import basis
+
     data = empty()
-    data.update(project=b["project"], mode=b["mode"], features=b["features"], decisions=ds)
+    decisions = [
+        d
+        if not d.get("link")
+        else {
+            **d,
+            "confirmed_tasks": d["tasks"],
+            "tasks": [t["id"] for t in b["tasks"] if basis.applies(d, t)],
+        }
+        for d in ds
+    ]
+    data.update(project=b["project"], mode=b["mode"], features=b["features"], decisions=decisions)
     data.update(areas=b.get("areas", []), release=b.get("release", ""))
+    cache = {}
     for task in b["tasks"]:
         item = dict(task)
         item["decisions"] = [d["id"] for d in current_decisions(ds, task)]
@@ -153,10 +167,9 @@ def build_model(root, b, ds):
         ]
         try:
             item["state"] = status(root, b, ds, task)
+            basis.display(root, b, ds, task, item, cache)
             if item["state"] in ("missing", "question"):
-                item["missing"] = [
-                    k for k, v in snapshots(root, paths(task), True).items() if v is None
-                ]
+                item["missing"] = [k for k, v in snapshots(root, paths(task), True).items() if v is None]
         except Problem as e:
             item["state"] = "unreadable"
             data["errors"].append(task["id"] + " · " + str(e))
