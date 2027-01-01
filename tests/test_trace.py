@@ -310,6 +310,22 @@ class TraceCases(unittest.TestCase):
         self.assertFalse(self.desk.state()["tasks"][-1]["decisions"])
         self.assertTrue(self.query("trace", requirement="RX-030")["uncertain"])
 
+    def test_a_newer_release_leaves_the_threads_of_this_one_alone(self):
+        self.answer()
+        with patch.object(agents, "call", wraps=agents.call):
+            runner.run_one(self.root, "T02")
+        before = [t["state"] for t in self.desk.state()["tasks"]]
+        with records.transaction(self.root) as (b, _):
+            b["release"] = "3.0"
+            records.save(self.root, b)
+        board = self.desk.state()
+        self.assertEqual([t["state"] for t in board["tasks"]], before)
+        self.assertEqual(board["tasks"][1]["state"], "done")
+        self.assertEqual(board["specs"]["A01"]["state"], "missing")
+        self.assertEqual(runner.run_one(self.root, "T02", redo=True)["state"], "done")
+        atomic(self.spec, read_text(self.spec).replace("400 ms", "300 ms"))
+        self.assertTrue(self.desk.state()["tasks"][1]["sourceChanged"])
+
     def test_stale_source_blocks_run_adoption_and_manual_ack_but_keeps_history(self):
         self.answer()
         unchanged = self.file.read_bytes()

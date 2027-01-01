@@ -76,7 +76,7 @@ def stale(root, b, task):
     if not ref:
         return False
     row = study.find(b, key=ref["study"], area=areas.of_task(b, task))
-    return not row or not study.current(root, b, row)
+    return not row or not study.current(root, b, row, own=True)
 
 
 def link(sid, question):

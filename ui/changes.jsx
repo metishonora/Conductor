@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useApp, Button, areaName, areaPage, specOf, threadsOf } from './common.jsx';
 import { Marked, Wording } from './wording.jsx';
 import { Modules, AskOwner } from './modules.jsx';
+import { useCopy } from './answers.jsx';
 
 const kinds = {
   changed: '바뀜',
@@ -192,6 +193,7 @@ export function Changes({ area }) {
     const text = '변경 ' + chosen.join(', ') + '을 작업으로 나눠줘';
     if (await send({ action: 'chat', text, tasks: [], area }, { silent: true })) go(areaPage(area));
   };
+  const copy = useCopy();
   const mark = async (off, list) => {
     if (await send({ action: 'skipChanges', area, id: data.id, items: list, off })) pick([]);
   };
@@ -215,12 +217,18 @@ export function Changes({ area }) {
               <p>
                 {!spec
                   ? '현황에서 사양 버전을 먼저 적어 주세요.'
-                  : '작업 폴더의 specs에 지금 버전과 이전 버전 PDF를 넣어 주세요.'}
+                  : name + ' ' + spec.to + ' 사양을 찾지 못했어요.'}
               </p>
               {spec && (
-                <p>
-                  파일 이름은 <code>{name + ' ' + spec.to}.pdf</code>처럼 이름과 버전으로 맞춰요.
-                </p>
+                <>
+                  <p>
+                    <code>{spec.want}</code> 자리에 넣거나, 사양이 다른 폴더에 있으면 사내 AI에게 연결을
+                    맡기세요.
+                  </p>
+                  <Button kind="primary" onClick={() => copy(spec.ask, '사내 AI에게 붙여 넣으세요.')}>
+                    사내 AI에게 맡길 말 복사
+                  </Button>
+                </>
               )}
             </div>
           )}

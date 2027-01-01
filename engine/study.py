@@ -6,7 +6,7 @@ import html
 import re
 import shutil
 
-from . import analyst, areas, guides, pdf, records, requirements, specs
+from . import analyst, areas, guides, links, pdf, records, requirements, specs
 from .common import (
     BASE,
     Problem,
@@ -26,14 +26,14 @@ from .settings import Settings
 FORMAT = 1
 
 
-def source(root, board, area, *, fresh=False):
+def source(root, board, area, *, version=None, fresh=False):
     title = areas.title(board, area)
-    version = board.get("release", "")
+    version = version or board.get("release", "")
     require(
         title and re.fullmatch(r"\d+(?:\.\d+)+", version), "코디네이터와 숫자 사양 버전을 확인하세요."
     )
     current, previous, found = specs.pair(root, title, version)
-    require(current, f"작업 폴더 specs에 {title} {version}.pdf 또는 판독본을 넣으세요.")
+    require(current, f"{links.example(root, title, version)} 자리에 사양이나 판독본을 넣으세요.")
     files = [found.get(previous), current]
     doc = {
         "area": area,
@@ -42,13 +42,13 @@ def source(root, board, area, *, fresh=False):
         "to": version,
         "sources": [
             {
-                "name": file.name,
+                "name": specs.called(file, v),
                 "type": file.suffix.lower()[1:],
                 "sha256": specs.fingerprint(file, fresh=fresh),
             }
             if file
             else None
-            for file in files
+            for file, v in zip(files, (previous, version))
         ],
     }
     # A corrected text file can be selected over a PDF. Replacing the underlying
@@ -58,12 +58,22 @@ def source(root, board, area, *, fresh=False):
             twin = file.with_suffix(".pdf")
             if twin.is_file():
                 meta["pdfSha256"] = specs.fingerprint(twin, fresh=fresh)
-    return doc, {"old": files[0], "new": files[1], "id": digest(doc)}
+    return doc, {
+        "old": files[0],
+        "new": files[1],
+        "id": digest(doc),
+        "cache": specs.folder(root) / ".cache",
+    }
 
 
-def current(root, board, row, *, fresh=False):
+def current(root, board, row, *, own=False, fresh=False):
+    """Whether the analysis matches the files of the project's version, or of its own version.
+
+    A thread keeps the version that it was made for, so a newer release does not make it wrong.
+    """
+    version = row["to"] if own else None
     try:
-        return source(root, board, row["area"], fresh=fresh)[1]["id"] == row["document"]
+        return source(root, board, row["area"], version=version, fresh=fresh)[1]["id"] == row["document"]
     except (Problem, OSError):
         return False
 
@@ -92,7 +102,7 @@ def load(root, board, key, *, area=None, verify=False):
     require(row, "분석 번호와 코디네이터를 확인하세요.")
     if verify:
         require(
-            current(root, board, row, fresh=True),
+            current(root, board, row, own=True, fresh=True),
             "분석 이후 사양 또는 버전이 바뀌었습니다. 다시 분석하세요.",
         )
     file = location(root, key)
@@ -397,7 +407,7 @@ def context(root, board, area, modules=None, *, task_ids=None, decisions=()):
     row = find(board, area=area, key=next(iter(pinned), None))
     if not row:
         return None
-    if not current(root, board, row):
+    if not current(root, board, row, own=bool(pinned)):
         return {"id": row["id"], "stale": True}
     data = load(root, board, row["id"], area=area)
     from . import basis

@@ -71,17 +71,22 @@ const letter = (title, version, questions, table) =>
       ].join('\n'),
     ),
   ].join('\n\n');
-export function CopyQuestions({ title, version, questions, rows, children, ...props }) {
+export function useCopy() {
   const { notify } = useApp();
-  const copy = async () => {
-    const table = Object.fromEntries(rows.map((r) => [r.id, r]));
-    const text = letter(title, version, questions, table);
+  return async (text, next) => {
     try {
       await navigator.clipboard.writeText(text);
-      notify({ text: '복사했어요. 메일이나 메신저에 붙여 넣으세요.' });
+      notify({ text: '복사했어요. ' + next });
     } catch {
       notify({ text: '복사하지 못했어요. 브라우저에서 클립보드를 허용해 주세요.', error: true });
     }
+  };
+}
+export function CopyQuestions({ title, version, questions, rows, children, ...props }) {
+  const put = useCopy();
+  const copy = () => {
+    const table = Object.fromEntries(rows.map((r) => [r.id, r]));
+    return put(letter(title, version, questions, table), '메일이나 메신저에 붙여 넣으세요.');
   };
   return (
     <button type="button" onClick={copy} {...props}>

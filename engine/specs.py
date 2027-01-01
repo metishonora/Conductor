@@ -14,7 +14,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from . import areas
+from . import areas, links
 from .common import Problem, atomic, decode, digest, encode, read_text, require
 
 FORMAT = 3  # Raise when the comparison below changes, so that stored results are rebuilt.
@@ -23,7 +23,6 @@ SIDE = 6000
 EDGE = 3
 GAP = 2
 BUDGET = 24000
-NAME = re.compile(r"^(.*?)[\s_-]*[vV]?(\d+(?:\.\d+)+)\.(pdf|txt|md)$", re.IGNORECASE)
 HEADING = re.compile(r"^(?:\d+(?:\.\d+)+\.?|\d+\.|제\s*\d+\s*장|[A-Z](?:\.\d+)+)\s+[^\W\d_].{0,90}$")
 CITED = re.compile(r"변경\s*((?:\d+\s*,\s*)*\d+)")
 
@@ -48,6 +47,11 @@ def plain(name):
     return re.sub(r"[\s_-]+", "", name).casefold()
 
 
+def called(file, version):
+    """A file name that tells the version, also where only the folder does."""
+    return file.name if version in file.name else f"{version}/{file.name}"
+
+
 def order(value):
     return tuple(int(n) for n in re.findall(r"\d+", value))
 
@@ -55,15 +59,11 @@ def order(value):
 def documents(root, title):
     """Version to file. Text placed next to a PDF wins, so a person can supply a better reading."""
     found = {}
-    base = folder(root)
-    if not base.is_dir() or base.is_symlink():
-        return found
-    for file in sorted(base.iterdir()):
-        match = NAME.match(file.name)
-        if not match or plain(match[1]) != plain(title) or file.is_symlink() or not file.is_file():
+    for name, version, file in links.documents(root):
+        if plain(name) != plain(title):
             continue
-        if match[2] not in found or found[match[2]].suffix.lower() == ".pdf":
-            found[match[2]] = file
+        if version not in found or found[version].suffix.lower() == ".pdf" != file.suffix.lower():
+            found[version] = file
     return found
 
 
@@ -85,7 +85,7 @@ def _hash(name, size, modified, changed, identity):
 
 def fingerprint(file, *, fresh=False):
     info = file.stat()
-    require(file.resolve() == file.absolute() and file.is_file(), "사양 파일 경로를 확인하세요.")
+    require(file.is_file() and not file.is_symlink(), "사양 파일 경로를 확인하세요.")
     require(info.st_size <= SIZE, f"{file.name} 파일이 너무 큽니다.")
     calculate = _hash.__wrapped__ if fresh else _hash
     return calculate(str(file), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
@@ -265,13 +265,16 @@ def locate(root, b, area, release=None):
     if not new or not before:
         return {"to": release, "from": before, "new": new, "old": None, "path": None}
     old = found[before]
-    key = digest([FORMAT, old.name, fingerprint(old), new.name, fingerprint(new)])[:24]
+    key = digest(
+        [FORMAT, called(old, before), fingerprint(old), called(new, release), fingerprint(new)]
+    )[:24]
     return {
         "to": release,
         "from": before,
         "new": new,
         "old": old,
         "id": key,
+        "cache": folder(root) / ".cache",
         "path": folder(root) / ".cache" / (key + ".json"),
     }
 
@@ -287,9 +290,9 @@ def result(place):
     return _load(str(place["path"]), place["path"].stat().st_mtime_ns)
 
 
-def kept_reading(root_folder, key):
+def kept_reading(cache, key):
     """A finished reading of exactly these two files, or None when it is missing or damaged."""
-    file = root_folder / ".cache" / (key + ".pages.json")
+    file = cache / (key + ".pages.json")
     try:
         saved = decode(read_text(file))
         return saved["reading"] if saved["checksum"] == digest(saved["reading"]) else None
@@ -308,21 +311,21 @@ def read_pair(place, tool, reader):
             tool, f"연습 모드에서는 PDF를 읽지 않아요. {pdfs[0].stem}.txt를 함께 넣어 주세요."
         )
         # The comparison and the analysis need the same slow reading. Draw the pages once.
-        base = place["new"].parent
+        cache = place["cache"]
 
         def seal():
             return [f and [f.name, fingerprint(f, fresh=True)] for f in files]
 
         names = seal()
         key = digest([FORMAT, tool, names])[:24]
-        reading = kept_reading(base, key)
+        reading = kept_reading(cache, key)
         if not reading:
             progress, reading = reader.step(key, tool, *files)
             if progress:
                 return None, None, progress
             require(seal() == names, "판독 중 사양이 바뀌었습니다. 다시 읽으세요.")
             saved = {"checksum": digest(reading), "reading": reading}
-            atomic(base / ".cache" / (key + ".pages.json"), encode(saved) + "\n")
+            atomic(cache / (key + ".pages.json"), encode(saved) + "\n")
         raw = [x if y is None else y for x, y in zip(raw, reading["texts"])]
     for file, value in zip(files, raw):
         if file is None:
@@ -339,7 +342,7 @@ def build(root, b, area, tool, reader):
     place = locate(root, b, area)
     require(place, "사양 버전을 먼저 적으세요.")
     title = areas.title(b, area)
-    require(place["new"], f"작업 폴더의 specs에 {title} {place['to']}.pdf를 넣어 주세요.")
+    require(place["new"], f"{links.example(root, title, place['to'])} 자리에 사양을 넣어 주세요.")
     require(place["old"], f"비교할 이전 버전의 {title} PDF를 작업 폴더의 specs에 넣어 주세요.")
     if result(place):
         return place, result(place), None
@@ -347,9 +350,9 @@ def build(root, b, area, tool, reader):
     if progress:
         return place, None, progress
     require(locate(root, b, area) == place, "판독 중 사양이 바뀌었습니다. 다시 읽으세요.")
-    for file, value in zip([place["old"], place["new"]], raw):
-        if file.suffix.lower() == ".pdf":
-            atomic(folder(root) / ".cache" / (file.stem + ".read.txt"), value)
+    for side, version, value in zip(("old", "new"), (place["from"], place["to"]), raw):
+        if place[side].suffix.lower() == ".pdf":
+            atomic(place["cache"] / f"{title} {version}.read.txt", value)
     data = compare(*raw)
     if reading:
         add_drawings(data, reading, raw[1])
@@ -438,6 +441,9 @@ def status(root, b):
             row.update(state="read", total=len(items), left=coverage.remaining(items, found))
         else:
             row["state"] = "unread" if place["old"] else "alone" if place["new"] else "missing"
+            if row["state"] == "missing":
+                row["want"] = links.example(root, area["title"], place["to"])
+                row["ask"] = links.request(root)
         summary[area["id"]] = row
     return summary
 

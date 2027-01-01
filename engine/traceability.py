@@ -297,7 +297,7 @@ def trace(root, b, ds, body):
             }
         )
     missing = [m for m in modules if not any(t["module"] == m for t in linked)]
-    stale = not study.current(root, b, study.find(b, key=data["id"]), fresh=True)
+    stale = not study.current(root, b, study.find(b, key=data["id"]), own=True, fresh=True)
     return {
         "study": data["id"],
         "version": data["to"],

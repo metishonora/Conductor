@@ -25,6 +25,7 @@ from .common import (
     tag,
     version,
 )
+from . import links
 from .settings import template
 
 CHECKS = ("build", "sil")  # What a person can confirm outside Conductor.
@@ -70,6 +71,7 @@ def init(root, project, mode, *, zsh=False):
         instructions = instructions.replace("../" + name, shlex.quote((base / name).as_posix()))
     atomic(root / "CLAUDE.md", instructions)
     atomic(root / "sessions.json", "{}\n")
+    links.prepare(root)
     atomic(root / "DECISIONS.md", render_md("확정된 결정", []))
     board = {
         "project": project,

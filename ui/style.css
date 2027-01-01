@@ -1310,6 +1310,7 @@ nav .home .note {
 .howto {
   margin-top: 14px;
   display: grid;
+  justify-items: start;
   gap: 6px;
 }
 .tabs .all {

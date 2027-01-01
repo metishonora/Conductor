@@ -1,0 +1,7 @@
+# 이 PC의 자료 위치입니다. 사내 AI가 CONNECT.md를 읽고 채웁니다.
+# 고친 뒤에는 conductor.py의 connect 명령으로 확인합니다.
+
+[spec]
+# 사양 PDF의 경로 모양. {version}은 4.1.5 같은 버전, {name}은 charge 같은 문서 이름입니다.
+# 비워 두면 작업 폴더의 specs/4.1.5/charge.pdf와 specs/charge 4.1.5.pdf를 모두 찾습니다.
+path = ''
