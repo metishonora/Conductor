@@ -89,6 +89,11 @@ def compare(root, rid):
     with records.transaction(root) as (b, ds):
         row, t, current, _, saved, reason, stamp = inspect(root, b, ds, rid)
     # Keep potentially expensive line comparisons outside the workspace lock.
+    files = difference(current, saved)
+    return {"run": row["id"], "task": t["id"], "files": files, "stamp": stamp, "reason": reason}
+
+
+def difference(current, saved):
     files = []
     visible = previewable(current, saved)
     for name, item in saved.items():
@@ -103,7 +108,46 @@ def compare(root, rid):
             changes = unified_diff(list(lines(left)), list(lines(right)), n=3, lineterm="")
             diff = "\n".join(list(changes)[2:])
         files.append({"file": name, "diff": diff, "created": not original})
-    return {"run": row["id"], "task": t["id"], "files": files, "stamp": stamp, "reason": reason}
+    return files
+
+
+def kept(places, expected):
+    """The first stored copy that is still exactly what the run recorded."""
+    for path in places:
+        try:
+            raw = staging.checked_bytes(path, expected)
+            return {"text": raw.decode("utf-8-sig"), "hash": expected}
+        except (OSError, UnicodeDecodeError, Problem):
+            continue
+    return None
+
+
+def changes(root, rid):
+    """What one finished run changed in the work files. Reads only copies that match its record."""
+    rid = tag(rid)
+    with records.transaction(root) as (b, _):
+        at = next((i for i, r in enumerate(b["runs"]) if r["id"] == rid), None)
+        row = b["runs"][at] if at is not None else None
+        require(
+            row
+            and row["role"] == "implementation"
+            and row["state"] != "running"
+            and row.get("changed")
+            and row.get("after"),
+            "이 실행에서 바뀐 코드가 없습니다.",
+        )
+        later = [r for r in b["runs"][at + 1 :] if row["module"] in (r.get("module"), *r["modules"])]
+        before, after, lost = {}, {}, []
+        for name in row["changed"]:
+            was, now = row["before"].get(name), row["after"].get(name)
+            places = [root / "work" / name] + [staging.moved(root, r, name) for r in later]
+            old = kept([staging.moved(root, row, name)], was) if was else None
+            new = kept(places, now) if now else None
+            if not new or (was and not old):
+                lost.append(name)
+            else:
+                before[name], after[name] = old, new
+    return {"run": rid, "files": difference(before, after), "lost": lost}
 
 
 def apply(root, b, ds, rid, expected):

@@ -10,6 +10,7 @@ from . import (
     areas,
     basis,
     coordinator,
+    coverage,
     dashboard,
     drafts,
     editor,
@@ -315,10 +316,23 @@ class Desk:
         if progress:
             return {"reading": progress}
         with records.transaction(self.root) as (b, _):
-            return specs.view(b, area, place, data)
+            return specs.view(self.root, b, area, place, data)
 
     def study(self, body):
-        return study.inspect(self.root, body)
+        data = study.inspect(self.root, body)
+        if body["op"] == "questions":
+            return data
+        with records.transaction(self.root) as (b, _):
+            place = specs.locate(self.root, b, body["area"])
+            pair = specs.result(place)
+            found = coverage.modules(
+                self.root, b, body["area"], place, pair["items"] if pair else ()
+            )
+        return {**data, "coverage": found["modules"] if found else None}
+
+    def changes(self, body):
+        require(isinstance(body, dict) and set(body) == {"run"}, "비교할 실행 번호를 확인하세요.")
+        return drafts.changes(self.root, body["run"])
 
     def trace(self, body):
         return traceability.read(self.root, body)
@@ -386,9 +400,12 @@ class Desk:
             areas.remove(root, b, body.get("area"))
             return "코디네이터를 지웠어요."
         if action == "skipChanges":
-            specs.skip(
-                root, b, body.get("area"), body.get("id"), body.get("items"), body.get("off") is True
+            change, picked = (
+                (specs.skip_modules, body["modules"])
+                if "modules" in body
+                else (specs.skip, body.get("items"))
             )
+            change(root, b, body.get("area"), body.get("id"), picked, body.get("off") is True)
             return "변경점 표시를 바꿨어요."
         if action == "release":
             b["release"] = label(body.get("version"), "사양 버전", 40)

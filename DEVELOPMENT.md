@@ -23,6 +23,7 @@
 | `engine/editor.py` | 화면에서 누른 파일을 편집기로 열기, 저장소의 원본 찾기 |
 | `engine/pdf.py` | pdfcraft-cli 실행, 글자 위를 지나는 취소선 찾기, 그림 비교. 판정을 바꾸면 `specs.FORMAT`을 올림 |
 | `engine/specs.py` / `ui/changes.jsx` | 사양 두 버전의 비교, 변경별 담당 스레드와 제외 표시. 비교 방식을 바꾸면 `FORMAT`을 올림 |
+| `engine/coverage.py` / `ui/modules.jsx` / `answers.jsx` | 바뀐 구간과 요구사항을 이어 모듈별로 남은 일을 한 번씩만 셈. 모듈 배정, 질문 답변과 변경, 요구사항 기록 화면 |
 | `engine/areas.py` | 사양 문서별 코디네이터, 모듈 소유, 프로젝트 공통 사양 버전. 기록에서는 `areas`와 기능의 `area`, `release` |
 | `engine/study.py` / `requirements.py` / `analyst.py` | 사양 판독본과 근거, 버전 비교, 필수·참고 질의, 명시적 분석 모델 호출 |
 | `engine/basis.py` / `traceability.py` / `trace_cli.py` | 모듈별 근거와 확정 답변 연결, 적용 전 조건 확인, 요구사항별 실행 이력, CLI |
@@ -44,6 +45,7 @@ python3 -BS check.py
 node tests/ui.mjs
 node tests/dashboard.mjs
 node tests/trace.mjs
+node tests/spec.mjs
 python3 -BS -m unittest discover -s tests -p test_zsh.py -v
 ```
 

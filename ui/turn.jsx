@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTaskDraft } from './taskDrafts.jsx';
+import { useAnswer, Evidence, CopyQuestions, Doubt, startable } from './answers.jsx';
 import {
   useApp,
   Button,
@@ -63,8 +64,8 @@ export function Reach({ chosen, onChange, held = [], home }) {
 function Question({ t }) {
   const { d, send, run, busy } = useApp();
   const question = t.pendingQuestions?.[0];
-  const link = question ? { study: t.basis.study, question } : {};
-  const owner = question ? { feature: link.study, id: question } : t;
+  const study = question && t.basis.study;
+  const owner = question ? { feature: study, id: question } : t;
   const scope = t.answerTargets || [t.id];
   const [draft, update, clear] = useTaskDraft(owner, question ? 'study-answer' : 'question', {
     answer: '',
@@ -73,18 +74,22 @@ function Question({ t }) {
   const { answer, chosen } = draft;
   const changed = question && chosen.join() !== scope.join();
   const targets = d.tasks.filter((x) => chosen.includes(x.id));
-  const count = question
-    ? targets.filter((x) => x.pendingQuestions?.length === 1 && !x.missing?.length).length
-    : chosen.length;
-  const ready = answer.trim() && !busy && !changed;
+  const count = question ? startable(targets, question) : chosen.length;
+  const { view, save: settle } = useAnswer(study, question, scope.join());
+  const [accept, agree] = useState(false);
+  const ready =
+    answer.trim() && !busy && !changed && (!question || (view && (!view.uncertain || accept)));
   const save = async (start) => {
+    if (question) {
+      if (await settle(answer.trim(), { start, accept, targets: chosen })) clear();
+      return;
+    }
     const next = await send({
       action: 'decide',
       tasks: chosen,
       stamps: stamp(targets),
       answer,
       source: ANSWERED,
-      ...link,
     });
     if (next) clear();
     if (next && start) await run(next.tasks.filter((x) => chosen.includes(x.id) && canRun(next, x)));
@@ -92,7 +97,11 @@ function Question({ t }) {
   return (
     <>
       <h2>{t.question.replace(/^Q\d+ · /, '')}</h2>
-      {origin(t.source) && <p className="basis">{t.source}</p>}
+      {view ? (
+        <Evidence study={study} rows={view.evidence} />
+      ) : (
+        origin(t.source) && <p className="basis">{t.source}</p>
+      )}
       <textarea
         rows={answer.trim() ? 2 : 1}
         aria-label="답변"
@@ -107,7 +116,10 @@ function Question({ t }) {
             <>
               <p className="basis">
                 {names(d, scope)}에 전달돼요.
+                {view?.unassigned.length > 0 &&
+                  ' 아직 배정하지 않은 ' + view.unassigned.join(', ') + '도 배정할 때 이 답을 받아요.'}
               </p>
+              <Doubt view={view} accept={accept} onChange={agree} />
               {changed && (
                 <Button onClick={() => update({ ...draft, chosen: scope })}>바뀐 대상 확인</Button>
               )}
@@ -131,6 +143,17 @@ function Question({ t }) {
             </Button>
           </div>
         </>
+      )}
+      {view && (
+        <CopyQuestions
+          className="link copyAsk"
+          title={areaName(d, areaOf(d, t))}
+          version={view.version}
+          questions={[view.question]}
+          rows={view.evidence}
+        >
+          질문 복사
+        </CopyQuestions>
       )}
     </>
   );
@@ -178,8 +201,7 @@ function Finding({ t, r, f, index, turnKey }) {
     <>
       <h2>{f.issue}</h2>
       <p className="basis">
-        <FileLink file={f.file} line={f.line} />{' '}
-        {f.impact}
+        <FileLink file={f.file} line={f.line} /> {f.impact}
       </p>
       <p>{f.recommendation}</p>
       <div className="acts">
@@ -265,9 +287,18 @@ function Body({ turn }) {
         t={t}
         title="파일을 직접 고쳤나요?"
         basis={
-          reviewing(d, t)
-            ? '이전 내용을 리뷰하고 있어요. 끝나면 확정할 수 있어요.'
-            : <>{(t.edited || []).map((f) => (<React.Fragment key={f}><FileLink file={f} />{' '}</React.Fragment>))}내용이 마지막 결과와 달라요.</>
+          reviewing(d, t) ? (
+            '이전 내용을 리뷰하고 있어요. 끝나면 확정할 수 있어요.'
+          ) : (
+            <>
+              {(t.edited || []).map((f) => (
+                <React.Fragment key={f}>
+                  <FileLink file={f} />{' '}
+                </React.Fragment>
+              ))}
+              내용이 마지막 결과와 달라요.
+            </>
+          )
         }
       >
         <Button

@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/spec",
             "/api/page",
             "/api/open",
+            "/api/diff",
             "/api/study",
             "/api/trace",
         ):
@@ -145,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, self.server.desk.trace(body))
             if self.path == "/api/page":
                 return self.send(200, self.server.desk.page(body))
+            if self.path == "/api/diff":
+                return self.send(200, self.server.desk.changes(body))
             if self.path == "/api/open":
                 return self.send(200, self.server.desk.show(body))
             if self.path == "/api/draft":

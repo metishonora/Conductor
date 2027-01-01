@@ -29,6 +29,7 @@ import { Board } from './board.jsx';
 import { Changes } from './changes.jsx';
 import { Roles } from './roles.jsx';
 import Dialogs from './dialogs.jsx';
+import { useAlerts, AlertSwitch } from './alerts.jsx';
 
 const initial = JSON.parse(document.getElementById('data').textContent);
 const token = initial.token,
@@ -154,6 +155,7 @@ function Sidebar() {
         )}
         <button onClick={() => open('decisions')}>결정</button>
         {interactive && <button onClick={() => open('plan', { area })}>작업 직접 추가</button>}
+        <AlertSwitch />
         {interactive && <button onClick={() => open('shutdown')}>끄기</button>}
       </div>
     </aside>
@@ -279,6 +281,7 @@ function App() {
     location.hash = id;
     setHash(id);
   };
+  useAlerts(interactive ? inbox : null, go);
   const close = () => {
     fail('');
     setModal(null);

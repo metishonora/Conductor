@@ -50,6 +50,7 @@ FILES = (
     "engine/basis.py",
     "engine/common.py",
     "engine/coordinator.py",
+    "engine/coverage.py",
     "engine/desk.py",
     "engine/drafts.py",
     "engine/editor.py",

@@ -349,9 +349,35 @@ def assigned(b, area, release):
     return owners
 
 
+def note(b, area, key):
+    """What the person set aside in this comparison. A new document starts from nothing."""
+    saved = next((a.get("skipped") for a in areas.book(b) if a["id"] == area), None) or {}
+    return saved if saved.get("id") == key else {}
+
+
 def skipped(b, area, key):
-    note = next((a.get("skipped") for a in areas.book(b) if a["id"] == area), None) or {}
-    return note.get("items", []) if note.get("id") == key else []
+    return note(b, area, key).get("items", [])
+
+
+def skip_modules(root, b, area, key, picked, off):
+    from . import coverage
+
+    areas.check(b, area)
+    place = locate(root, b, area) if area else None
+    require(place and place.get("id") == key, "변경점을 다시 확인하세요.")
+    found = coverage.modules(root, b, area)
+    require(
+        found and isinstance(picked, list) and picked and set(picked) <= set(found["modules"]),
+        "모듈 이름을 확인하세요.",
+    )
+    saved = note(b, area, key)
+    now = set(saved.get("modules", []))
+    now = now | set(picked) if off else now - set(picked)
+    next(a for a in areas.book(b) if a["id"] == area)["skipped"] = {
+        "id": key,
+        "items": saved.get("items", []),
+        "modules": sorted(now),
+    }
 
 
 def skip(root, b, area, key, picked, off):
@@ -363,11 +389,17 @@ def skip(root, b, area, key, picked, off):
     require(isinstance(picked, list) and picked and set(picked) <= known, "변경 번호를 확인하세요.")
     now = set(skipped(b, area, key))
     now = now | set(picked) if off else now - set(picked)
-    next(a for a in areas.book(b) if a["id"] == area)["skipped"] = {"id": key, "items": sorted(now)}
+    next(a for a in areas.book(b) if a["id"] == area)["skipped"] = {
+        **note(b, area, key),
+        "id": key,
+        "items": sorted(now),
+    }
 
 
 def status(root, b):
     """Counts only. The document text never goes into the state that the page polls."""
+    from . import coverage
+
     summary = {}
     for area in areas.book(b):
         try:
@@ -379,23 +411,27 @@ def status(root, b):
         data = result(place)
         row = {"from": place["from"], "to": place["to"]}
         if data:
-            done = set(assigned(b, area["id"], place["to"])) | set(
-                skipped(b, area["id"], place["id"])
-            )
-            row.update(
-                state="read",
-                total=len(data["items"]),
-                left=sum(i["n"] not in done for i in data["items"]),
-            )
+            items, found = settled(root, b, area["id"], place, data)
+            row.update(state="read", total=len(items), left=coverage.remaining(items, found))
         else:
             row["state"] = "unread" if place["old"] else "alone" if place["new"] else "missing"
         summary[area["id"]] = row
     return summary
 
 
-def view(b, area, place, data):
+def settled(root, b, area, place, data):
+    """Every change with the threads that took it, by number or through its requirements."""
+    from . import coverage
+
     owners = assigned(b, area, place["to"])
     off = skipped(b, area, place["id"])
+    items = [{**i, "tasks": owners.get(i["n"], []), "skipped": i["n"] in off} for i in data["items"]]
+    found = coverage.modules(root, b, area, place, data["items"])
+    return coverage.settle(items, found), found
+
+
+def view(root, b, area, place, data):
+    items, found = settled(root, b, area, place, data)
     return {
         "id": place["id"],
         "from": place["from"],
@@ -405,9 +441,8 @@ def view(b, area, place, data):
         "pdf": all(place[k].suffix.lower() == ".pdf" for k in ("old", "new")),
         "drawings": data.get("drawings"),
         "unsure": data.get("unsure", []),
-        "items": [
-            {**i, "tasks": owners.get(i["n"], []), "skipped": i["n"] in off} for i in data["items"]
-        ],
+        "items": items,
+        "modules": found["modules"] if found else None,
     }
 
 
@@ -417,7 +452,7 @@ def for_coordinator(root, b, area, request):
     data = result(place)
     if not data:
         return None
-    rows = view(b, area, place, data)["items"]
+    rows = view(root, b, area, place, data)["items"]
     wanted = set(numbers(request))
     rows = [i for i in rows if (i["n"] in wanted if wanted else not i["tasks"] and not i["skipped"])]
     items, room = [], BUDGET

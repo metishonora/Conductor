@@ -1469,3 +1469,213 @@ nav .home .note {
 dd .link.file {
   display: block;
 }
+
+/* A specification by module */
+.specHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 20px;
+  color: var(--soft);
+}
+.specHead .link {
+  color: var(--ink);
+}
+.modules {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.modules > li {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.modules header {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+.modules header input {
+  transform: translateY(2px);
+}
+.modules header > span {
+  font-size: 13px;
+  color: var(--soft);
+}
+.modules header small {
+  margin-left: 6px;
+}
+.modules header .link {
+  color: var(--ink);
+}
+.modName,
+.modules header b {
+  font-weight: 640;
+}
+.modName:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.modBody {
+  margin: 2px 0 0 28px;
+}
+.modBody section {
+  margin-top: 10px;
+}
+.modHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 14px;
+}
+.modHead span {
+  color: var(--soft);
+}
+.modHead span + .link {
+  margin-left: auto;
+  font-weight: 450;
+}
+.ask {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.modBody del,
+.modBody ins,
+.trail del,
+.trail ins {
+  display: block;
+  white-space: pre-wrap;
+  text-decoration: none;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.modBody del,
+.trail del {
+  background: var(--red-wash);
+}
+.modBody ins,
+.trail ins {
+  background: #e6f4ea;
+}
+.modBody mark,
+.trail mark {
+  color: inherit;
+  font-weight: 680;
+  background: #b9e2c5;
+}
+.modBody del mark,
+.trail del mark {
+  background: #f7c4c0;
+}
+.assign > li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.assign > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.assign b {
+  font-weight: 640;
+}
+.assign dl {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.assign dd .link {
+  margin-top: 2px;
+}
+.fileChoice {
+  display: grid;
+  gap: 4px;
+}
+.fileChoice p {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+}
+.fileChoice label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.trail {
+  list-style: none;
+  margin: 4px 0 0 5px;
+  padding: 0;
+  border-left: 1px solid #b4bfbc;
+}
+.trail > li {
+  position: relative;
+  padding: 0 0 18px 20px;
+}
+.trail > li:last-child {
+  padding-bottom: 2px;
+}
+.trail > li::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.trail h3 {
+  font-size: 14px;
+  font-weight: 640;
+}
+.trail h3 span {
+  font-weight: 400;
+  color: var(--soft);
+  margin-left: 6px;
+}
+.trail p {
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.trailTask {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.doubtful {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.quote + .quote {
+  margin-left: 6px;
+}
+.copyAsk {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.reqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .modules header {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .modules header > span:last-child {
+    grid-column: 2;
+  }
+  .modBody {
+    margin-left: 0;
+  }
+}
+.tabs + .modules {
+  margin-top: -14px;
+  border-top: 0;
+}

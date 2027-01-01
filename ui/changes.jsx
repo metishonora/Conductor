@@ -1,16 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { difference, joined } from './difference.js';
-import { useApp, Button, areaName, areaPage, specOf } from './common.jsx';
+import { useApp, Button, areaName, areaPage, specOf, threadsOf } from './common.jsx';
+import { Marked, Wording } from './wording.jsx';
+import { Modules, AskOwner } from './modules.jsx';
 
-const kinds = { changed: '바뀜', added: '추가', removed: '삭제', struck: '취소선으로 삭제', figure: '그림' };
-const views = { left: '남은 것', taken: '맡긴 것', skipped: '제외한 것' };
+const kinds = {
+  changed: '바뀜',
+  added: '추가',
+  removed: '삭제',
+  struck: '취소선으로 삭제',
+  figure: '그림',
+};
 const place = (i) =>
   i.old_page && i.page && i.old_page !== i.page
     ? '이전 ' + i.old_page + '쪽, 지금 ' + i.page + '쪽'
     : (i.page || i.old_page) + '쪽';
 
 /** The original pages, drawn on request. */
-function Pages({ area, item }) {
+export function Pages({ area, item }) {
   const { readLocal } = useApp();
   const [images, set] = useState({});
   const [wide, widen] = useState(false);
@@ -52,28 +58,6 @@ function Pages({ area, item }) {
     </div>
   );
 }
-/** Text that keeps its strikethrough. */
-const Marked = ({ text }) =>
-  text
-    .split(/~~(.*?)~~/s)
-    .map((part, i) => (i % 2 ? <s key={i}>{part}</s> : part));
-
-/** The old and the new wording, with only the words that differ standing out. */
-function Wording({ before, after }) {
-  const [was, now] = difference(before, after).map((list) =>
-    joined(list).map((p, i) => {
-      const word = p.struck ? <s>{p.word}</s> : p.word;
-      return p.fresh ? <mark key={i}>{word}</mark> : <React.Fragment key={i}>{word}</React.Fragment>;
-    }),
-  );
-  return (
-    <>
-      {before && <del>{was}</del>}
-      {after && <ins>{now}</ins>}
-    </>
-  );
-}
-
 /** What the comparison could not settle by itself. */
 function Doubts({ data }) {
   const rest = data.drawings?.unchecked || [];
@@ -101,15 +85,31 @@ const ranges = (list) => {
   return text.join(', ') + (out.length > 12 ? ' 등' : '');
 };
 
+function ModuleList({ study, data, area, modules, choose, setAside }) {
+  return (
+    <Modules
+      data={study}
+      area={area}
+      picked={modules}
+      pick={choose}
+      Pages={Pages}
+      pdf={data?.pdf}
+      onRestore={(name) => setAside(false, [name])}
+    />
+  );
+}
 /** Every difference between two documents, and who has taken it. Nothing here comes from a model. */
 export function Changes({ area }) {
-  const { d, send, go, readLocal, busy, online } = useApp();
+  const { d, send, go, open, readLocal, busy, online } = useApp();
   const spec = specOf(d, area);
   const [data, setData] = useState(null);
   const [problem, fail] = useState('');
   const [reading, read] = useState(null);
-  const [view, show] = useState('left');
+  const [study, analyze] = useState(null);
+  const [unsplit, explain] = useState('');
+  const [view, show] = useState('');
   const [picked, pick] = useState([]);
+  const [modules, choose] = useState([]);
   const [opened, look] = useState([]);
   const name = areaName(d, area);
   const turn = useRef(0);
@@ -118,16 +118,37 @@ export function Changes({ area }) {
     read({});
     fail('');
     try {
-      let v;
-      do {
-        v = await readLocal('spec', { area });
-        if (turn.current !== mine) return;
-        if (v.reading) read(v.reading);
-      } while (v.reading);
+      const compare = async () => {
+        let v;
+        do {
+          v = await readLocal('spec', { area });
+          if (turn.current !== mine) return null;
+          if (v.reading) read(v.reading);
+        } while (v.reading);
+        return v;
+      };
+      const pair = spec.state !== 'alone';
+      if (pair && !(await compare())) return;
+      // Dividing by module may fail on a document that the plain comparison can still show.
+      let split = null,
+        reason = '';
+      try {
+        read({ split: true });
+        split = await readLocal('study', { area, op: 'read' });
+      } catch (e) {
+        reason = e.message;
+      }
+      if (turn.current !== mine) return;
+      const v = pair ? await compare() : null;
+      if (turn.current !== mine) return;
+      if (!pair && !split?.modules.length) throw Error(reason || '사양에서 모듈을 찾지 못했어요.');
       setData(v);
+      analyze(split?.modules.length ? split : null);
+      explain(reason);
     } catch (e) {
       if (turn.current !== mine) return;
       setData(null);
+      analyze(null);
       fail(e.message);
     }
     read(null);
@@ -135,13 +156,37 @@ export function Changes({ area }) {
   useEffect(() => () => void turn.current++, []);
   // Counts change when a thread takes a change, or when a document is replaced.
   useEffect(() => {
-    if (spec?.state === 'read' || spec?.state === 'unread') load();
-    else setData(null);
-  }, [JSON.stringify(spec)]);
-  const items = data?.items || [];
+    if (['read', 'unread', 'alone'].includes(spec?.state)) load();
+    else {
+      setData(null);
+      analyze(null);
+    }
+  }, [JSON.stringify(spec), threadsOf(d, area).length]);
+  // A change that a module accounts for is shown there and nowhere else.
+  const items = (data?.items || []).filter((i) => !study || !i.requirements);
   const group = (i) => (i.tasks.length ? 'taken' : i.skipped ? 'skipped' : 'left');
   const count = (k) => items.filter((i) => group(i) === k).length;
-  const shown = items.filter((i) => group(i) === view);
+  const views = {
+    ...(study ? { modules: '모듈별' } : {}),
+    left: study ? '그 밖의 변경' : '남은 것',
+    taken: '맡긴 것',
+    skipped: '제외한 것',
+  };
+  const tabs = Object.keys(views).filter((k) => !study || k === 'modules' || count(k));
+  const tab = tabs.includes(view) ? view : tabs[0];
+  const shown = items.filter((i) => group(i) === tab);
+  const free = study?.modules.filter((x) => {
+    const s = study.coverage?.[x.name];
+    return !s?.skipped && (!s?.tasks.length || s.left.length);
+  });
+  const ready = modules.filter((n) => free?.some((x) => x.name === n));
+  const waiting = free?.filter((x) => study.comparison !== 'available' || x.changes.length).length;
+  const setAside = async (off, list) => {
+    if (await send({ action: 'skipChanges', area, id: data.id, modules: list, off })) {
+      choose([]);
+      await load();
+    }
+  };
   const chosen = picked.filter((n) => items.some((i) => i.n === n && group(i) === 'left'));
   const split = async () => {
     const text = '변경 ' + chosen.join(', ') + '을 작업으로 나눠줘';
@@ -161,16 +206,16 @@ export function Changes({ area }) {
             코디네이터
           </p>
           <h1 className="pageTitle">
-            {data ? name + ' ' + data.from + '에서 ' + data.to + '으로' : name + ' 변경점'}
+            {data
+              ? name + ' ' + data.from + '에서 ' + data.to + '으로'
+              : name + (study ? ' ' + study.to : ' 사양')}
           </h1>
-          {(!spec || spec.state === 'missing' || spec.state === 'alone') && (
+          {(!spec || spec.state === 'missing') && (
             <div className="howto">
               <p>
                 {!spec
                   ? '현황에서 사양 버전을 먼저 적어 주세요.'
-                  : spec.state === 'missing'
-                    ? '작업 폴더의 specs에 지금 버전과 이전 버전 PDF를 넣어 주세요.'
-                    : '비교할 이전 버전 PDF를 작업 폴더의 specs에 넣어 주세요.'}
+                  : '작업 폴더의 specs에 지금 버전과 이전 버전 PDF를 넣어 주세요.'}
               </p>
               {spec && (
                 <p>
@@ -179,9 +224,10 @@ export function Changes({ area }) {
               )}
             </div>
           )}
-          {reading && !data && (
+          {reading && !data && !study && (
             <p className="quiet" role="status">
-              <span className="turning" aria-hidden="true" /> 두 문서의 글자, 취소선, 그림을 읽고 있어요.
+              <span className="turning" aria-hidden="true" />{' '}
+              {reading.split ? '모듈별로 나누고 있어요.' : '두 문서의 글자, 취소선, 그림을 읽고 있어요.'}
               {reading.total > 0 && ' ' + reading.done + '/' + reading.total + '쪽'}
             </p>
           )}
@@ -193,6 +239,23 @@ export function Changes({ area }) {
               </button>
             </p>
           )}
+          {study && (
+            <p className="specHead">
+              <span>
+                {waiting ? '모듈 ' + waiting + '개에 맡길 일이 남았어요.' : '맡길 모듈이 남지 않았어요.'}
+                {!data && ' 이전 버전 PDF가 없어 바뀐 곳은 알 수 없어요.'}
+              </span>
+              <AskOwner data={study} />
+            </p>
+          )}
+          {data && !study && (
+            <p className="quiet">
+              모듈별로 나누지 못해 바뀐 곳을 차례로 보여 드려요.{unsplit && ' ' + unsplit}
+            </p>
+          )}
+          {study && tab === 'modules' && tabs.length < 2 && (
+            <ModuleList {...{ study, data, area, modules, choose, setAside }} />
+          )}
           {data && (
             <>
               <p className="quiet">
@@ -201,24 +264,29 @@ export function Changes({ area }) {
                 {data.blank.length > 0 && ' 글자가 없는 쪽: ' + data.blank.slice(0, 12).join(', ') + '.'}
               </p>
               <Doubts data={data} />
-              <div className="tabs">
-                {Object.entries(views).map(([k, label]) => (
-                  <button key={k} aria-pressed={k === view} onClick={() => show(k)}>
-                    {label} {count(k)}
-                  </button>
-                ))}
-                {view === 'left' && shown.length > 1 && (
-                  <button
-                    className="all"
-                    onClick={() => pick(chosen.length === shown.length ? [] : shown.map((i) => i.n))}
-                  >
-                    {chosen.length === shown.length ? '모두 해제' : '모두 고르기'}
-                  </button>
-                )}
-              </div>
-              {!shown.length && (
+              {tabs.length > 1 && (
+                <div className="tabs">
+                  {tabs.map((k) => (
+                    <button key={k} aria-pressed={k === tab} onClick={() => show(k)}>
+                      {views[k]} {k === 'modules' ? waiting : count(k)}
+                    </button>
+                  ))}
+                  {tab === 'left' && shown.length > 1 && (
+                    <button
+                      className="all"
+                      onClick={() => pick(chosen.length === shown.length ? [] : shown.map((i) => i.n))}
+                    >
+                      {chosen.length === shown.length ? '모두 해제' : '모두 고르기'}
+                    </button>
+                  )}
+                </div>
+              )}
+              {study && tab === 'modules' && tabs.length > 1 && (
+                <ModuleList {...{ study, data, area, modules, choose, setAside }} />
+              )}
+              {tab !== 'modules' && !shown.length && (
                 <p className="quiet">
-                  {view === 'left'
+                  {tab === 'left'
                     ? items.length
                       ? '남은 변경이 없어요.'
                       : '바뀐 곳이 없어요.'
@@ -230,7 +298,7 @@ export function Changes({ area }) {
                   <li key={i.n}>
                     <header>
                       <label>
-                        {view === 'left' && (
+                        {tab === 'left' && (
                           <input
                             type="checkbox"
                             checked={chosen.includes(i.n)}
@@ -284,7 +352,7 @@ export function Changes({ area }) {
                         에서 맡았어요.
                       </p>
                     )}
-                    {view === 'skipped' && (
+                    {tab === 'skipped' && (
                       <button className="link" onClick={() => mark(false, [i.n])}>
                         남은 것으로 되돌리기
                       </button>
@@ -296,7 +364,26 @@ export function Changes({ area }) {
           )}
         </div>
       </div>
-      {chosen.length > 0 && (
+      {tab === 'modules' && ready.length > 0 && (
+        <div className="dock">
+          <div className="column picked">
+            <span>{ready.length}개 골랐어요.</span>
+            {data && (
+              <Button disabled={busy} onClick={() => setAside(true, ready)}>
+                작업 필요 없음
+              </Button>
+            )}
+            <Button
+              kind="primary"
+              disabled={busy || !online}
+              onClick={() => open('assign', { data: study, area, modules: ready })}
+            >
+              모듈 {ready.length}개 배정
+            </Button>
+          </div>
+        </div>
+      )}
+      {tab !== 'modules' && chosen.length > 0 && (
         <div className="dock">
           <div className="column picked">
             <span>{chosen.length}건 골랐어요.</span>

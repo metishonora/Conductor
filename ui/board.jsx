@@ -50,11 +50,8 @@ const words = {
 /** One line about the specification, worded by what is left to do. */
 export function SpecNote({ area }) {
   const s = specOf(useApp().d, area);
-  if (s.state === 'read')
-    return s.left
-      ? '변경 ' + s.total + '건 중 ' + s.left + '건 남음'
-      : '변경 ' + s.total + '건 모두 처리';
-  return { unread: '변경점 찾기', alone: '이전 버전 PDF 없음', missing: 'PDF 없음' }[s.state];
+  if (s.state === 'read') return s.left ? '맡길 것 ' + s.left + '건 남음' : '변경점 모두 처리';
+  return { unread: '변경점 찾기', alone: '사양 보기', missing: 'PDF 없음' }[s.state];
 }
 /** One coordinator and every thread hanging from it, with how far each has come. */
 export function Threads({ area }) {
@@ -141,6 +138,7 @@ export function Board() {
     .filter((r) => !r.past)
     .sort((a, b) => b.group - a.group);
   const count = (i) => rows.filter((r) => r.group === i).length;
+  const unverified = rows.filter((r) => r.group === 4 && r.note).length;
   return (
     <div className="scroll">
       <div className="column wideColumn">
@@ -159,7 +157,8 @@ export function Board() {
             ? count(0)
               ? '스레드 ' + count(0) + '개가 내 답을 기다려요.'
               : count(4) === rows.length
-                ? '모든 스레드가 끝났어요.'
+                ? '모든 스레드가 끝났어요.' +
+                  (unverified ? ' ' + unverified + '개는 검증 전이에요.' : '')
                 : count(1)
                   ? '스레드 ' + count(1) + '개가 일하고 있어요.'
                   : '지금 움직이는 스레드가 없어요.'

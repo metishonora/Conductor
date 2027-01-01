@@ -259,7 +259,7 @@ class PdfTests(Workspace):
         while True:
             place, data, progress = specs.build(self.root, b, "A01", "pdfcraft-cli", reader)
             if not progress:
-                return specs.view(b, "A01", place, data)
+                return specs.view(self.root, b, "A01", place, data)
 
     def test_a_line_through_text_deletes_it(self):
         same = Sheet("1.1 개요 문장", "이 문서는 시험용 자료이다.")

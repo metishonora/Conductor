@@ -161,7 +161,8 @@ function Assign({ m, asked }) {
           }
         >
           {p.action === 'review'
-            ? names(d, p.tasks) + (new Set(targets.map((t) => t.module)).size > 1 ? ' 통합 리뷰' : ' 리뷰')
+            ? names(d, p.tasks) +
+              (new Set(targets.map((t) => t.module)).size > 1 ? ' 통합 리뷰' : ' 리뷰')
             : targets.length > 1
               ? targets.length + '개 스레드에 맡기기'
               : names(d, p.tasks) + ' 실행'}
@@ -214,7 +215,12 @@ function Unanswered({ m, asked }) {
   const code = m.text.match(/^코디네이터 요청 실패 · ([A-Z0-9-]+)$/)?.[1];
   const again = () =>
     send(
-      { action: 'chat', text: asked.text, tasks: asked.tasks || [], ...(asked.area ? { area: asked.area } : {}) },
+      {
+        action: 'chat',
+        text: asked.text,
+        tasks: asked.tasks || [],
+        ...(asked.area ? { area: asked.area } : {}),
+      },
       { silent: true },
     );
   return (
@@ -279,7 +285,10 @@ function Message({ m, previous, latest }) {
           </button>
         </p>
       ) : m.state === 'failed' ? (
-        <Unanswered m={m} asked={latest && previous?.role === 'user' && !previous.command ? previous : null} />
+        <Unanswered
+          m={m}
+          asked={latest && previous?.role === 'user' && !previous.command ? previous : null}
+        />
       ) : (
         <p>{m.resolution?.state === 'registered' ? '등록한 작업' : m.text}</p>
       )}

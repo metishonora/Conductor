@@ -1,7 +1,21 @@
 import React, { useState } from 'react';
-import { Plan, Draft, DiscardPlan } from './planning.jsx';
-import { useApp, Modal, Button, ConfirmButtons, names, day, stamp, active, waiting, ANSWERED, origin } from './common.jsx';
+import { Plan, Draft, DiscardPlan, Changed } from './planning.jsx';
+import {
+  useApp,
+  Modal,
+  Button,
+  ConfirmButtons,
+  names,
+  day,
+  stamp,
+  active,
+  waiting,
+  ANSWERED,
+  origin,
+} from './common.jsx';
 import { Reach } from './turn.jsx';
+import { Assign } from './modules.jsx';
+import { Answer, RequirementView } from './answers.jsx';
 
 function Decide({ m }) {
   const { d, send, close } = useApp();
@@ -73,7 +87,15 @@ function Decisions() {
                 {old && <p>이전 결정: {old.answer}</p>}
               </div>
               {interactive && (
-                <Button onClick={() => open('decide', { ids: x.tasks, replaces: x })}>바꾸기</Button>
+                <Button
+                  onClick={() =>
+                    x.link
+                      ? open('answer', { study: x.link.study, question: x.link.question })
+                      : open('decide', { ids: x.tasks, replaces: x })
+                  }
+                >
+                  바꾸기
+                </Button>
               )}
             </li>
           );
@@ -227,6 +249,10 @@ export default function Dialogs() {
     discardPlan: DiscardPlan,
     draft: Draft,
     decide: Decide,
+    changed: Changed,
+    assign: Assign,
+    answer: Answer,
+    requirement: RequirementView,
     decisions: Decisions,
     area: Area,
     release: Release,

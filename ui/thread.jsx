@@ -29,6 +29,7 @@ import {
 } from './common.jsx';
 import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
+import { Requirement } from './answers.jsx';
 import { Composer } from './coordinator.jsx';
 
 export const word = (r) =>
@@ -106,8 +107,7 @@ function Findings({ r, t }) {
           <li key={f.key}>
             <b>{f.issue}</b>
             <p>
-              <FileLink file={f.file} line={f.line} />{' '}
-              {f.severity}
+              <FileLink file={f.file} line={f.line} /> {f.severity}
             </p>
             <p>{f.impact}</p>
             <p>{f.recommendation}</p>
@@ -144,7 +144,8 @@ function Working({ r, text }) {
   return (
     <p className="quiet working">
       <span className="turning" aria-hidden="true" /> {doing[step] || text}{' '}
-      {lasted(now - new Date(r.started))}째{still > STILL && <b>, {lasted(still)} 동안 새 움직임이 없어요.</b>}
+      {lasted(now - new Date(r.started))}째
+      {still > STILL && <b>, {lasted(still)} 동안 새 움직임이 없어요.</b>}
     </p>
   );
 }
@@ -160,8 +161,7 @@ function Exchange({ r, t, first }) {
         <p className="who">
           {r.review_scope === 'integration' ? r.modules.join(', ') + ' 통합 리뷰' : '코드 리뷰'},{' '}
           {withModel(r.requested)}
-          {r.stale && ', 이전 버전'}{' '}
-          <time title={day(r.started)}>{time(r.started)}</time>
+          {r.stale && ', 이전 버전'} <time title={day(r.started)}>{time(r.started)}</time>
         </p>
         {r.state === 'running' ? (
           <Working r={r} text="새 세션에서 코드를 읽고 있어요." />
@@ -175,7 +175,9 @@ function Exchange({ r, t, first }) {
           </p>
         )}
         {rep?.uncertain?.length > 0 && <p>확인 필요: {rep.uncertain.join(', ')}</p>}
-        {rep?.unverified?.length > 0 && <p className="quiet">검증하지 않음: {rep.unverified.join(', ')}</p>}
+        {rep?.unverified?.length > 0 && (
+          <p className="quiet">검증하지 않음: {rep.unverified.join(', ')}</p>
+        )}
         <Findings r={r} t={t} />
         <Details r={r} />
       </div>
@@ -211,6 +213,9 @@ function Exchange({ r, t, first }) {
               {said(rep?.remaining) && <p>남은 일: {rep.remaining}</p>}
               {interactive && r.draft?.state === 'available' && (
                 <Button onClick={() => open('draft', { run: r.id, id: r.task })}>바뀐 부분 보기</Button>
+              )}
+              {interactive && r.changed?.length > 0 && r.role === 'implementation' && (
+                <Button onClick={() => open('changed', { run: r.id })}>바뀐 코드 보기</Button>
               )}
               <Details r={r} />
             </>
@@ -296,7 +301,16 @@ export function Thread({ t }) {
               {origin(t.source) && (
                 <>
                   <dt>사양</dt>
-                  <dd>{t.source}</dd>
+                  <dd>
+                    {t.source}
+                    {t.basis && (
+                      <span className="reqs">
+                        {t.basis.requirements.map((id) => (
+                          <Requirement key={id} study={t.basis.study} id={id} />
+                        ))}
+                      </span>
+                    )}
+                  </dd>
                 </>
               )}
               <dt>파일</dt>

@@ -422,32 +422,38 @@ await scene(async ({ p, shot }) => {
   await dialog.getByRole('textbox', { name: '사양 버전' }).fill('2.4');
   await click('저장', dialog);
   await p.locator('.specLink').first().click();
-  await p.locator('.changes li').nth(3).waitFor();
-  await p.locator('.changes ins').getByText('400ms').waitFor();
-  await p.locator('.changes ins s').getByText('500ms').waitFor();
+  await p.locator('.modules ins').getByText('400ms').waitFor();
+  await p.locator('.modules ins s').getByText('500ms').waitFor();
+  assert.equal(await p.locator('.modules > li').count(), 2);
   await check('changes');
+  await button('그 밖의 변경 2').click();
+  assert.equal(await p.locator('.changes ins').getByText('400ms').count(), 0);
+  await p.locator('.changes ins').getByText('60%').waitFor();
   await p.getByRole('checkbox', { name: /변경 4/ }).check();
   await click('작업 필요 없음');
   await button('제외한 것 1').click();
   await click('남은 것으로 되돌리기');
-  await button('남은 것 4').click();
+  await button('그 밖의 변경 2').click();
   await p.getByRole('checkbox', { name: /변경 4/ }).check();
   await click('작업 필요 없음');
-  await click('모두 고르기');
+  await p.getByRole('checkbox', { name: /변경 2/ }).check();
   await click('작업으로 나누기');
-  await p.locator('.proposal').getByText('변경 1 · p.3').waitFor();
-  await click('2개 작업 추가');
-  await p.getByRole('button', { name: '변경 4건 모두 처리' }).click();
-  await button('맡긴 것 3').click();
-  assert.equal(await p.locator('.takers').count(), 3);
+  await p
+    .locator('.proposal')
+    .getByText(/변경 2 · p\.4/)
+    .waitFor();
+  await click('1개 작업 추가');
+  await p.getByRole('button', { name: '맡길 것 2건 남음' }).click();
+  await button('맡긴 것 1').click();
+  assert.equal(await p.locator('.takers').count(), 1);
   await p.setViewportSize({ width: 390, height: 844 });
   await check('changes-390');
   await p.locator('.takers .link').first().click();
-  await p.locator('h1').getByText('SignalRx').waitFor();
+  await p.locator('h1').getByText('LightCtrl').waitFor();
   await p.setViewportSize({ width: 1440, height: 900 });
   await side.getByRole('button', { name: /^Body/ }).click();
   await click('변경점 찾기');
-  await p.locator('.changes ins').getByText('OFF로 둔다').waitFor();
+  await p.locator('.modules ins').getByText('OFF로 둔다').waitFor();
 });
 // A file name opens the editor at its line. The stand-in only writes down what it was asked.
 await scene(async ({ p, shot, root }) => {
@@ -459,7 +465,11 @@ await scene(async ({ p, shot, root }) => {
   );
   const config = join(root, 'config.toml');
   await writeFile(config, (await readFile(config, 'utf8')).replace("app = ''", `app = '${app}'`));
-  await p.locator('.side, nav').getByRole('button', { name: /^Light/ }).first().click();
+  await p
+    .locator('.side, nav')
+    .getByRole('button', { name: /^Light/ })
+    .first()
+    .click();
   await p.locator('.tree button', { hasText: 'LightCtrl' }).click();
   assert.equal(await p.getByText('지적 보기').count(), 0); // It is already waiting for an answer.
   await shot('file-link');
@@ -498,7 +508,11 @@ await scene(async ({ p, errors }) => {
     await route.fulfill({ response: res, json: d });
   });
   await p.reload();
-  await p.locator('.side .tree button', { hasText: 'DoorLock' }).or(p.getByRole('button', { name: 'Body' })).first().click();
+  await p
+    .locator('.side .tree button', { hasText: 'DoorLock' })
+    .or(p.getByRole('button', { name: 'Body' }))
+    .first()
+    .click();
   await p.locator('.tree button', { hasText: 'DoorLock' }).click();
   const line = p.locator('.working');
   await line.getByText('5분 동안 새 움직임이 없어요.').waitFor();

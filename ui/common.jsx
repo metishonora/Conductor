@@ -17,6 +17,11 @@ export const ANSWERED = '사용자 답변';
 export const REQUESTED = '직접 요청';
 export const origin = (v) => (v === ANSWERED || v === REQUESTED ? '' : v);
 
+/** Passages without a number carry an internal key that means nothing to a reader. */
+export const numbered = (id) => !/^(U[0-9a-f]{13,14}|FIG-\d+)$/.test(id);
+export const wording = (id, quote) =>
+  numbered(id) && quote.startsWith(id) ? quote.slice(id.length).replace(/^[\s:：|\]]+/, '') : quote;
+
 export const time = (v) =>
   v
     ? new Date(v).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -309,7 +314,9 @@ export function standing(d, t, mine) {
       ? '차례 기다림'
       : group === 1 && s === 'done'
         ? '리뷰 중'
-        : '';
+        : group === 4 && t.role === 'implementation' && t.history[0]?.verification !== 'passed'
+          ? '검증 전'
+          : '';
   const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
   return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };
 }

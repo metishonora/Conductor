@@ -1,8 +1,18 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, Modal, ConfirmButtons, Select, roles, useApp, areaName, areaPage, REQUESTED } from './common.jsx';
+import {
+  Button,
+  Modal,
+  ConfirmButtons,
+  Select,
+  roles,
+  useApp,
+  areaName,
+  areaPage,
+  REQUESTED,
+} from './common.jsx';
 
-function useLocal(kind, m) {
+export function useLocal(kind, m) {
   const { readLocal } = useApp();
   const [data, set] = useState(null),
     [error, fail] = useState('');
@@ -11,7 +21,7 @@ function useLocal(kind, m) {
     const timer = setTimeout(() => abort.abort(), 12000);
     let active = true;
     const body =
-      kind === 'draft'
+      kind === 'draft' || kind === 'diff'
         ? { run: m.run }
         : { proposal: m.message?.id, ...(m.area && !m.message ? { area: m.area } : {}) };
     readLocal(kind, body, abort.signal)
@@ -51,8 +61,7 @@ const list = (text) =>
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
-const valid = (t) =>
-  t.module.trim() && t.goal.trim() && t.accept.trim() && list(t.files).length;
+const valid = (t) => t.module.trim() && t.goal.trim() && t.accept.trim() && list(t.files).length;
 const normalize = (t) => ({
   ...t,
   module: t.module.trim(),
@@ -429,34 +438,56 @@ export function Draft({ m }) {
         ) : (
           <>
             {view.reason && <p className="notice amber">{view.reason}</p>}
-            {view.files.map((f) => (
-              <section className="diffFile" key={f.file}>
-                <h3>
-                  {f.file}
-                  {f.created ? ' · 새 파일' : ''}
-                </h3>
-                <pre>
-                  {f.diff.split('\n').map((line, i) => (
-                    <span
-                      key={i}
-                      className={
-                        line.startsWith('+')
-                          ? 'added'
-                          : line.startsWith('-')
-                            ? 'removed'
-                            : line.startsWith('@@')
-                              ? 'range'
-                              : ''
-                      }
-                    >
-                      {line + '\n'}
-                    </span>
-                  ))}
-                </pre>
-              </section>
-            ))}
+            <DiffFiles files={view.files} />
           </>
         ))}
+    </Modal>
+  );
+}
+
+/** Each file as lines taken out and lines put in. */
+function DiffFiles({ files }) {
+  return files.map((f) => (
+    <section className="diffFile" key={f.file}>
+      <h3>
+        {f.file}
+        {f.created ? ' · 새 파일' : ''}
+      </h3>
+      <pre>
+        {f.diff.split('\n').map((line, i) => (
+          <span
+            key={i}
+            className={
+              line.startsWith('+')
+                ? 'added'
+                : line.startsWith('-')
+                  ? 'removed'
+                  : line.startsWith('@@')
+                    ? 'range'
+                    : ''
+            }
+          >
+            {line + '\n'}
+          </span>
+        ))}
+      </pre>
+    </section>
+  ));
+}
+/** What a finished run changed, read from the copies kept with its record. */
+export function Changed({ m }) {
+  const [view, error] = useLocal('diff', m);
+  return (
+    <Modal wide title="바뀐 코드" warning={error}>
+      {!view && !error && <p role="status">변경 내용을 확인하고 있어요.</p>}
+      {view && (
+        <>
+          <DiffFiles files={view.files} />
+          {view.lost.length > 0 && (
+            <p className="quiet">그 뒤에 파일이 또 바뀌어 비교할 수 없어요: {view.lost.join(', ')}</p>
+          )}
+        </>
+      )}
     </Modal>
   );
 }
