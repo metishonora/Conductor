@@ -13,7 +13,6 @@ import {
   releaseOf,
   threadsOf,
   specOf,
-  withModel,
   time,
 } from './common.jsx';
 
@@ -142,9 +141,6 @@ export function Board() {
     .filter((r) => !r.past)
     .sort((a, b) => b.group - a.group);
   const count = (i) => rows.filter((r) => r.group === i).length;
-  const working = [...d.tasks.flatMap((t) => t.history), ...d.reviews].filter(
-    (r) => r.state === 'running',
-  );
   return (
     <div className="scroll">
       <div className="column wideColumn">
@@ -169,36 +165,9 @@ export function Board() {
                   : '지금 움직이는 스레드가 없어요.'
             : '진행 중인 스레드가 없어요.'}
         </h1>
-        {rows.length > 0 && (
-          <>
-            <div className="gauge" aria-hidden="true">
-              {rows.map((r) => (
-                <i key={r.t.id} className={marks[r.group] + (r.fault ? ' bad' : '')} />
-              ))}
-            </div>
-            <p className="tally">
-              {groups.map(
-                (g, i) =>
-                  count(i) > 0 && (
-                    <span key={g} className={i === 0 ? 'lit' : ''}>
-                      {g + ' ' + count(i)}
-                    </span>
-                  ),
-              )}
-            </p>
-          </>
-        )}
         {areasOf(d).map((key) => (
           <Threads key={key} area={key} />
         ))}
-        {d.tasks.length > 0 && (
-          <p className="quiet">
-            {working.length
-              ? '지금 일하는 중: ' +
-                working.map((r) => r.module + ' (' + withModel(r.requested) + ')').join(', ')
-              : '지금 일하는 에이전트가 없어요.'}
-          </p>
-        )}
       </div>
     </div>
   );

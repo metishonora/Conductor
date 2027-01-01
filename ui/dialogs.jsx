@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { Plan, Draft, DiscardPlan } from './planning.jsx';
-import { useApp, Modal, Button, ConfirmButtons, names, day, stamp, active, waiting } from './common.jsx';
+import { useApp, Modal, Button, ConfirmButtons, names, day, stamp, active, waiting, ANSWERED, origin } from './common.jsx';
 import { Reach } from './turn.jsx';
 
 function Decide({ m }) {
   const { d, send, close } = useApp();
   const [answer, setAnswer] = useState('');
-  const [source, setSource] = useState('');
   const [chosen, choose] = useState(m.ids || []);
   const old = m.replaces;
   return (
@@ -16,7 +15,7 @@ function Decide({ m }) {
       foot={
         <ConfirmButtons
           title="저장"
-          disabled={!answer.trim() || !source.trim() || !chosen.length}
+          disabled={!answer.trim() || !chosen.length}
           submit={async () => {
             const targets = d.tasks.filter((t) => chosen.includes(t.id));
             if (
@@ -25,7 +24,7 @@ function Decide({ m }) {
                 tasks: chosen,
                 stamps: stamp(targets),
                 answer,
-                source,
+                source: ANSWERED,
                 replaces: old?.id,
               })
             )
@@ -43,14 +42,6 @@ function Decide({ m }) {
           maxLength={3000}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-        />
-        <input
-          type="text"
-          aria-label="근거"
-          placeholder="근거 (예: 담당자 메일, 사양서 p.41)"
-          maxLength={3000}
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
         />
         <Reach chosen={chosen} onChange={choose} held={old?.tasks} />
       </div>
@@ -75,7 +66,7 @@ function Decisions() {
             <li key={x.id}>
               <div>
                 <b>{x.answer}</b>
-                <p>{x.source}</p>
+                {origin(x.source) && <p>{x.source}</p>}
                 <p>
                   {names(d, x.tasks)}에 전달, {day(x.time)}
                 </p>

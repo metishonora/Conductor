@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, Modal, ConfirmButtons, Select, roles, useApp, areaName, areaPage } from './common.jsx';
+import { Button, Modal, ConfirmButtons, Select, roles, useApp, areaName, areaPage, REQUESTED } from './common.jsx';
 
 function useLocal(kind, m) {
   const { readLocal } = useApp();
@@ -41,7 +41,7 @@ const blank = () => ({
   role: 'implementation',
   stage: 5,
   accept: '',
-  source: '',
+  source: REQUESTED,
   files: '',
   context: '',
   question: '',
@@ -52,10 +52,11 @@ const list = (text) =>
     .map((s) => s.trim())
     .filter(Boolean);
 const valid = (t) =>
-  t.module.trim() && t.goal.trim() && t.accept.trim() && t.source.trim() && list(t.files).length;
+  t.module.trim() && t.goal.trim() && t.accept.trim() && list(t.files).length;
 const normalize = (t) => ({
   ...t,
   module: t.module.trim(),
+  source: t.source.trim() || REQUESTED,
   files: list(t.files),
   context: list(t.context),
 });
@@ -127,7 +128,7 @@ export function Plan({ m }) {
     const invalid = tasks.findIndex((task) => !valid(task));
     if (invalid !== -1) {
       change(invalid);
-      warn('모듈, 목표, 대상 파일, 완료 조건과 근거를 입력하세요.');
+      warn('모듈, 목표, 대상 파일, 완료 조건을 입력하세요.');
       return;
     }
     if (
@@ -245,20 +246,6 @@ export function Plan({ m }) {
                 ))}
               </Select>
             </label>
-            <label className="field">
-              <span>단계</span>
-              <Select
-                label="단계"
-                value={t.stage}
-                onChange={(e) => set({ stage: Number(e.target.value) })}
-              >
-                {d.stages.map((v, i) => (
-                  <option key={v} value={i + 1}>
-                    {i + 1}. {v}
-                  </option>
-                ))}
-              </Select>
-            </label>
           </div>
           <label className="field">
             <span>목표</span>
@@ -309,10 +296,6 @@ export function Plan({ m }) {
           <label className="field">
             <span>완료 조건</span>
             <textarea rows={2} placeholder="검증할 동작과 기대 결과" {...field('accept')} />
-          </label>
-          <label className="field">
-            <span>근거</span>
-            <input type="text" placeholder="사양서 버전, 페이지 또는 요청 출처" {...field('source')} />
           </label>
           <details open={expanded} onToggle={(e) => expand(e.currentTarget.open)}>
             <summary>

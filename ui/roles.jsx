@@ -149,9 +149,6 @@ export function Roles() {
                 <pre>{row.fixed}</pre>
               </details>
             )}
-            <p className="quiet">
-              작업 폴더의 <code>guides/{key}.md</code>를 직접 고쳐도 돼요.
-            </p>
           </>
         )}
       </div>

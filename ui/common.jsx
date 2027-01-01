@@ -12,6 +12,11 @@ export const roles = {
 };
 export const labels = { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' };
 
+// The records keep where an answer came from. The person is not asked, so these stand in and stay hidden.
+export const ANSWERED = '사용자 답변';
+export const REQUESTED = '직접 요청';
+export const origin = (v) => (v === ANSWERED || v === REQUESTED ? '' : v);
+
 export const time = (v) =>
   v
     ? new Date(v).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })

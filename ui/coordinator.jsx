@@ -20,7 +20,7 @@ import {
   covers,
 } from './common.jsx';
 import { Turn } from './turn.jsx';
-import { Threads, SpecNote } from './board.jsx';
+import { SpecNote } from './board.jsx';
 import { word } from './thread.jsx';
 
 const outcome = (r) => {
@@ -411,7 +411,6 @@ export function Coordinator({ area }) {
                     : '바꿀 모듈과 내용을 말하면 스레드로 나눠요.'}
                 </p>
               )}
-              {threads.length > 0 && <Threads area={area} />}
             </div>
           )}
           {messages.map((m, i) => (

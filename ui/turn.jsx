@@ -16,6 +16,9 @@ import {
   faults,
   reviewing,
   FileLink,
+  names,
+  ANSWERED,
+  origin,
 } from './common.jsx';
 
 /** Chips that show who else hears the same answer. */
@@ -65,23 +68,22 @@ function Question({ t }) {
   const scope = t.answerTargets || [t.id];
   const [draft, update, clear] = useTaskDraft(owner, question ? 'study-answer' : 'question', {
     answer: '',
-    source: '',
     chosen: scope,
   });
-  const { answer, source, chosen } = draft;
+  const { answer, chosen } = draft;
   const changed = question && chosen.join() !== scope.join();
   const targets = d.tasks.filter((x) => chosen.includes(x.id));
   const count = question
     ? targets.filter((x) => x.pendingQuestions?.length === 1 && !x.missing?.length).length
     : chosen.length;
-  const ready = answer.trim() && source.trim() && !busy && !changed;
+  const ready = answer.trim() && !busy && !changed;
   const save = async (start) => {
     const next = await send({
       action: 'decide',
       tasks: chosen,
       stamps: stamp(targets),
       answer,
-      source,
+      source: ANSWERED,
       ...link,
     });
     if (next) clear();
@@ -89,8 +91,8 @@ function Question({ t }) {
   };
   return (
     <>
-      <h2>{t.question}</h2>
-      <p className="basis">{t.source}</p>
+      <h2>{t.question.replace(/^Q\d+ · /, '')}</h2>
+      {origin(t.source) && <p className="basis">{t.source}</p>}
       <textarea
         rows={answer.trim() ? 2 : 1}
         aria-label="답변"
@@ -101,21 +103,10 @@ function Question({ t }) {
       />
       {answer.trim() && (
         <>
-          <input
-            type="text"
-            aria-label="근거"
-            placeholder="근거 (예: 담당자 메일, 사양서 p.41)"
-            maxLength={3000}
-            value={source}
-            onChange={(e) => update({ ...draft, source: e.target.value })}
-          />
           {question ? (
             <>
               <p className="basis">
-                {d.tasks
-                  .filter((x) => scope.includes(x.id))
-                  .map((x) => x.id + ' · ' + x.files.map((file) => x.module + '/' + file).join(', '))
-                  .join(' / ')}
+                {names(d, scope)}에 전달돼요.
               </p>
               {changed && (
                 <Button onClick={() => update({ ...draft, chosen: scope })}>바뀐 대상 확인</Button>

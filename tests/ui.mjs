@@ -86,7 +86,6 @@ await scene(
     const answer = field('답변');
     const reach = p.getByRole('checkbox', { name: 'WiperCtrl' });
     await answer.fill('500ms');
-    await field('근거').fill('합성 사양 42쪽');
     await reach.check();
     for (let i = 0; i < 4; i++) await p.locator('.later').click();
     assert.equal(await answer.inputValue(), '500ms');
@@ -97,7 +96,6 @@ await scene(
     await task('MirrorCtrl').click();
     await p.reload();
     assert.equal(await answer.inputValue(), '500ms');
-    assert.equal(await field('근거').inputValue(), '합성 사양 42쪽');
     assert.ok(await reach.isChecked());
     await click('답만 저장');
     await answer.waitFor({ state: 'hidden' });
@@ -162,7 +160,6 @@ await scene(
     // One answer reaches two tasks and starts both.
     assert.equal(await group('내 차례').locator('button').count(), 4);
     await p.getByRole('textbox', { name: '답변', exact: true }).fill('OFF로 둔다');
-    await p.getByRole('textbox', { name: '근거' }).fill('담당자 메일');
     await p.getByRole('checkbox', { name: 'WiperCtrl' }).check();
     await click('답하고 2개 실행');
     await group('진행 중').getByText('WiperCtrl').waitFor();
@@ -319,7 +316,6 @@ await scene(
       ['목표', '해제 구현'],
       ['대상 파일', 'Lamp.c'],
       ['완료 조건', '소등'],
-      ['근거', '합성 사양'],
     ])
       await dialog.getByRole('textbox', { name, exact: true }).fill(text);
     await click('1개 작업 추가', dialog);
@@ -367,7 +363,6 @@ await scene(async ({ p, shot, root }) => {
   // One answer can still cross to another coordinator.
   await lead('Body').click();
   await p.getByRole('textbox', { name: '답변', exact: true }).fill('OFF');
-  await p.getByRole('textbox', { name: '근거' }).fill('담당자 메일');
   await p.getByText('다른 코디네이터의 스레드').click();
   await p.getByRole('checkbox', { name: 'SignalRx' }).check();
   await check('areas-reach');
@@ -390,7 +385,6 @@ await scene(async ({ p, shot, root }) => {
     ['목표', '점등 조건 확인'],
     ['대상 파일', 'Lamp.c'],
     ['완료 조건', '점등'],
-    ['근거', '합성 사양'],
   ])
     await dialog.getByRole('textbox', { name, exact: true }).fill(text);
   await click('1개 작업 추가', dialog);

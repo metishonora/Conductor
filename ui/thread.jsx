@@ -25,6 +25,7 @@ import {
   roles,
   ProfilePicker,
   FileLink,
+  origin,
 } from './common.jsx';
 import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
@@ -236,6 +237,9 @@ export function Thread({ t }) {
   const talk = [...t.history, ...d.reviews.filter((r) => covers(r, t))].sort((a, b) =>
     a.started < b.started ? -1 : 1,
   );
+  // The first order repeats the goal word for word.
+  const begun = t.history.at(-1);
+  const told = begun && !begun.manual && !begun.instruction;
   const scroll = useRef(null);
   const tail = talk.at(-1);
   const settled = useRef(false);
@@ -265,7 +269,7 @@ export function Thread({ t }) {
             {releaseOf(d, t) && ', 사양 ' + releaseOf(d, t)}
           </p>
           <h1>{t.module}</h1>
-          <p className="goal">{t.goal}</p>
+          {!told && <p className="goal">{t.goal}</p>}
           <details className="more">
             <summary>
               전달되는 내용: 파일 {t.files.length + t.context.length}개, 결정 {decisions.length}건
@@ -283,14 +287,18 @@ export function Thread({ t }) {
                   <dt>결정</dt>
                   <dd>
                     {x.answer}
-                    <small>{x.source}</small>
+                    {origin(x.source) && <small>{x.source}</small>}
                   </dd>
                 </React.Fragment>
               ))}
               <dt>완료 조건</dt>
               <dd>{t.accept}</dd>
-              <dt>사양</dt>
-              <dd>{t.source}</dd>
+              {origin(t.source) && (
+                <>
+                  <dt>사양</dt>
+                  <dd>{t.source}</dd>
+                </>
+              )}
               <dt>파일</dt>
               <dd>
                 {t.files.map((f) => (
@@ -306,7 +314,7 @@ export function Thread({ t }) {
           {interactive && (
             <div className="acts">
               <Button onClick={() => open('decide', { ids: [t.id] })}>결정 전달</Button>
-              {t.role === 'implementation' && !t.missing?.length && (
+              {t.role === 'implementation' && !t.missing?.length && t.history.length > 0 && (
                 <Button
                   disabled={busy || reviewing(d, t)}
                   onClick={() => send({ action: 'review', tasks: ids([t]), stamps: stamp([t]) })}
