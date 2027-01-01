@@ -6,7 +6,7 @@ import base64
 from datetime import datetime
 from functools import lru_cache
 
-from . import progress, reviews
+from . import links, progress, reviews, verify
 from .agents import validate
 from .common import (
     BASE,
@@ -56,6 +56,7 @@ def empty():
         "features": [],
         "areas": [],
         "release": "",
+        "connected": [],
     }
 
 
@@ -81,6 +82,7 @@ def public_run(root, row, model):
             "handoff_from",
             "verification",
             "checked",
+            "auto",
             "changed",
             "decisions",
             "version",
@@ -160,6 +162,12 @@ def build_model(root, b, ds):
     data.update(project=b["project"], mode=b["mode"], features=b["features"], decisions=decisions)
     data.update(areas=b.get("areas", []), release=b.get("release", ""))
     cache = {}
+    wired = None
+    try:
+        wired = links.load(root)
+        data["connected"] = links.connected(wired)
+    except Problem as e:
+        data["errors"].append(str(e))
     for task in b["tasks"]:
         item = dict(task)
         item["decisions"] = [d["id"] for d in current_decisions(ds, task)]
@@ -174,6 +182,8 @@ def build_model(root, b, ds):
         except Problem as e:
             item["state"] = "unreadable"
             data["errors"].append(task["id"] + " · " + str(e))
+        if wired is not None and task["role"] == "implementation":
+            item["checks"] = verify.public(root, b, ds, task, wired)
         if item["history"]:
             last = item["history"][0]
             if item["state"] == "blocked" and last.get("report"):

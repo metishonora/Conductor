@@ -6,6 +6,50 @@ import time
 import uuid
 
 
+def write(packet, kind):
+    """Test cases and scenarios for the practice workspace, in the shape of its examples."""
+    from pathlib import Path
+
+    module = packet["module"]
+    if kind == "tc" and packet.get("failed"):
+        return {
+            "state": "blocked",
+            "summary": "TC의 기대값이 사양과 같아요. 코드를 고쳐야 해요.",
+            "remaining": "사양의 문구와 실패한 TC를 함께 확인하세요.",
+            "cases": [],
+            "uncovered": [],
+        }
+    cases, blocks = [], []
+    for n, key in enumerate(packet["requirements"]):
+        for at, title in enumerate(("정상 조건", "경계 조건") if kind == "tc" else ("실장비 확인",), 1):
+            name = f"TC_{module}_{2 * n + at:02d}" if kind == "tc" else f"T32_{module}_{n + 1:02d}"
+            late = kind == "tc" and module == "SignalRx" and title == "경계 조건"
+            file = "tests/" + module + ("_tc.yaml" if kind == "tc" else ".cmm")
+            what = packet["task"]["goal"] + ", " + title
+            cases.append({"id": name, "requirement": key, "title": what, "file": file})
+            blocks.append(
+                f"- id: {name}\n  requirement: {key}\n  title: {what}\n"
+                + ("  expected: '500 ms에 만료'\n" if late else "  expected: '사양과 같음'\n")
+                + ("  wrong: '501 ms에 만료'\n  fails_when: 'elapsed_ms > 500U'\n" if late else "")
+                if kind == "tc"
+                else f'PRINT "{name}"\n'
+            )
+    Path(cases[0]["file"]).write_text("".join(blocks), encoding="utf-8")
+    report = {
+        "state": "done",
+        "summary": f"요구사항 {len(packet['requirements'])}건의 TC {len(cases)}건을 썼어요."
+        if kind == "tc"
+        else "실제 장비에서 확인할 시험을 썼어요.",
+        "remaining": "없음",
+        "cases": cases,
+    }
+    if kind == "tc":
+        hard = {"requirement": packet["requirements"][0], "reason": "실제 등화가 꺼지는지는 장비에서만 볼 수 있어요."}
+        return {**report, "uncovered": [hard] if module == "LightCtrl" else []}
+    steps = ["전원을 켜고 디버거를 연결해요.", "자동 조명을 켠 뒤 신호를 끊어요.", "등화가 꺼지는지 읽고 처음 상태로 되돌려요."]
+    return {**report, "equipment": "LightCtrl 보드와 TRACE32 디버거", "steps": steps}
+
+
 def run(request):
     packet = request["packet"]
     test = request["simulation"]
@@ -22,7 +66,9 @@ def run(request):
     time.sleep(test.get("delay", 0.03))
     if test.get("fail"):
         return 17
-    if "files" in packet:
+    if test.get("write"):
+        report = write(packet, test["write"])
+    elif "files" in packet:
         findings = []
         for path, source in packet["files"].items():
             for i, line in enumerate(source.splitlines(), 1):

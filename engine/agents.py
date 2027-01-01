@@ -117,6 +117,11 @@ def prompt(packet):
             " retired와 취소선 문구는 삭제 이력이다. 확정한 결정이 충돌 문구와 이전 보고보다 우선한다."
             " 필수 질의가 미해결이면 추측하지 말고 보류한다. 근거에는 관련 요구사항 ID를 적는다."
         )
+    if "references" in packet:
+        instruction += (
+            " references는 이 사양 버전의 DB를 글자로 옮긴 읽기 전용 파일이다. 신호, 단위, 범위, 주소는 여기서 확인한다."
+            " file이 null이면 맞는 버전을 찾지 못한 것이므로 값을 추측하지 말고 남은 일에 적는다."
+        )
     return (
         packet["instructions"]
         + "\n"

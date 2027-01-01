@@ -28,6 +28,7 @@ import {
   origin,
   checkedWords,
 } from './common.jsx';
+import { Checks, checkTalk } from './verify.jsx';
 import { useTaskDraft } from './taskDrafts.jsx';
 import { Turn } from './turn.jsx';
 import { Requirement } from './answers.jsx';
@@ -133,7 +134,7 @@ const lasted = (ms) => {
 };
 const STILL = 180000; // Long enough that a person starts to wonder whether it hangs.
 /** Whether a run is moving. Events are hints from the CLI, and some CLIs send none. */
-function Working({ r, text }) {
+export function Working({ r, text }) {
   const [now, tick] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -209,7 +210,9 @@ function Exchange({ r, t, first }) {
             <>
               <p className={bad ? 'bad' : ''}>
                 {rep?.summary || r.error || word(r)}
-                {rep && <span className="quiet"> ({word(r)})</span>}
+                {rep && !(t.checks?.armed && r.verification === 'unverified') && (
+                  <span className="quiet"> ({word(r)})</span>
+                )}
               </p>
               {said(rep?.remaining) && <p>남은 일: {rep.remaining}</p>}
               {interactive && r.draft?.state === 'available' && (
@@ -246,9 +249,12 @@ export function Thread({ t }) {
   const running = t.history[0]?.state === 'running' && t.history[0];
   const job = jobOf(d, t);
   const decisions = d.decisions.filter((x) => t.decisions.includes(x.id));
-  const talk = [...t.history, ...d.reviews.filter((r) => covers(r, t))].sort((a, b) =>
-    a.started < b.started ? -1 : 1,
-  );
+  const checks = t.checks || {};
+  const talk = [
+    ...t.history,
+    ...d.reviews.filter((r) => covers(r, t)),
+    ...checkTalk(checks.records),
+  ].sort((a, b) => (a.started < b.started ? -1 : 1));
   // The first order repeats the goal word for word.
   const begun = t.history.at(-1);
   const told = begun && !begun.manual && !begun.instruction;
@@ -268,7 +274,7 @@ export function Thread({ t }) {
     // Open at the latest exchange; afterwards follow only when something new is said.
     if (settled.current || talk.length > 1) scroll.current.scrollTop = scroll.current.scrollHeight;
     settled.current = true;
-  }, [tail?.id, tail?.state, t.history[0]?.checked?.time]);
+  }, [tail?.id, tail?.state, tail?.list?.length, tail?.list?.at(-1).state, t.history[0]?.checked?.time]);
   return (
     <>
       <div className="scroll" ref={scroll}>
@@ -346,13 +352,39 @@ export function Thread({ t }) {
             </div>
           )}
           {t.problem && <p className="bad">{t.problem}</p>}
-          {talk.map((r) => (
-            <Exchange key={r.id} r={r} t={t} first={r === t.history.at(-1)} />
-          ))}
+          {talk.map((r) =>
+            r.list ? (
+              <Checks key={r.id} list={r.list} t={t} />
+            ) : (
+              <Exchange key={r.id} r={r} t={t} first={r === t.history.at(-1)} />
+            ),
+          )}
           {interactive && t.role === 'implementation' && ['done', 'test_failed'].includes(state) && (
             <div className="acts">
-              <Button onClick={() => open('check', { id: t.id })}>
-                {t.history[0]?.checked ? '빌드, SIL 결과 고치기' : '빌드, SIL 결과 적기'}
+              {d.connected.length > 0 && !checks.armed && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    send({ action: 'verify', op: 'start', tasks: [t.id], stamps: stamp([t]) })
+                  }
+                >
+                  {d.connected.includes('tc') ? 'TC 작성과 검증 시작' : '검증 시작'}
+                </Button>
+              )}
+              {!['build', 'sil'].every((k) => d.connected.includes(k)) && (
+                <Button onClick={() => open('check', { id: t.id })}>
+                  {t.history[0]?.checked ? '빌드, SIL 결과 고치기' : '빌드, SIL 결과 적기'}
+                </Button>
+              )}
+            </div>
+          )}
+          {interactive && !running && checks.next?.busy && (
+            <div className="acts">
+              <Button
+                disabled={busy || d.stopping?.includes(checks.next.busy)}
+                onClick={() => send({ action: 'stop', run: checks.next.busy })}
+              >
+                {d.stopping?.includes(checks.next.busy) ? '멈추는 중' : '멈추기'}
               </Button>
             </div>
           )}
@@ -380,7 +412,7 @@ export function Thread({ t }) {
             ? own.map((x) => <Turn key={x.key} turn={x} />)
             : own.map((x) => (
                 <p key={x.key} className="held">
-                  {x.label}. {x.f?.issue || t.question || t.history[0]?.report?.evidence}
+                  {x.label}. {x.f?.issue || (!x.next && t.question) || t.history[0]?.report?.evidence}
                 </p>
               ))}
         </div>

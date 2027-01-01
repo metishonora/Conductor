@@ -459,6 +459,7 @@ nav .name small {
   background: #c4cdca;
 }
 .dot.ask {
+  margin: 0;
   background: var(--lamp);
   border-color: var(--lamp);
 }
@@ -1704,4 +1705,105 @@ dd .link.file {
   width: 16px;
   height: 16px;
   accent-color: var(--ink);
+}
+
+/* Checks after an implementation */
+.ran,
+.wired,
+.cases {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+}
+.ran li,
+.wired li,
+.cases li {
+  display: grid;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ran li {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+}
+.ran small {
+  margin-left: 8px;
+  color: var(--soft);
+}
+.wired {
+  margin-top: 18px;
+}
+.wired li {
+  grid-template-columns: 90px minmax(0, 1fr) auto;
+  padding: 11px 0;
+}
+.wired li > :nth-child(2) {
+  color: var(--soft);
+  font-size: 14px;
+}
+.wired .lit {
+  color: var(--amber);
+}
+.wired small,
+.cases small {
+  display: block;
+  color: var(--soft);
+}
+.cases li {
+  grid-template-columns: minmax(150px, auto) minmax(0, 1fr) auto;
+  font-size: 14px;
+}
+.left {
+  margin: 2px 0 4px;
+  padding-left: 18px;
+  list-style: disc;
+}
+.failed {
+  grid-template-columns: 64px minmax(0, 1fr);
+  margin-top: 10px;
+}
+.turn .failed + .link {
+  margin-top: 8px;
+}
+.said {
+  white-space: pre-wrap;
+}
+.scenario {
+  margin: 10px 0 2px;
+  padding-left: 22px;
+  list-style: decimal;
+}
+.source {
+  margin-top: 12px;
+}
+.source summary {
+  cursor: pointer;
+}
+.source pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-x: auto;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+@media (max-width: 640px) {
+  .ran li,
+  .wired li,
+  .cases li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ran li > :nth-child(2),
+  .wired li > :nth-child(2),
+  .cases li > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .steps {
+    gap: 26px;
+  }
+  .steps > span + span::before {
+    width: 14px;
+  }
 }

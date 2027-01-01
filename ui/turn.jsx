@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTaskDraft } from './taskDrafts.jsx';
+import { CheckTurn } from './verify.jsx';
 import { useAnswer, Evidence, CopyQuestions, Doubt, startable } from './answers.jsx';
 import {
   useApp,
@@ -222,6 +223,7 @@ function Body({ turn }) {
   const { d, open, send, busy } = useApp();
   const { kind, t, r } = turn;
   const last = t.history[0];
+  if (kind === 'verify') return <CheckTurn t={t} next={turn.next} />;
   if (kind === 'question') return <Question t={t} />;
   if (kind === 'finding') return <Finding {...turn} turnKey={turn.key} />;
   if (kind === 'draft')
@@ -342,7 +344,7 @@ export function Turn({ turn, showName = false, more }) {
   const { go } = useApp();
   return (
     <section
-      className={'turn' + (faults.includes(turn.kind) ? ' fault' : '')}
+      className={'turn' + (turn.fault || faults.includes(turn.kind) ? ' fault' : '')}
       aria-label={turn.t.module + ' ' + turn.label}
     >
       <header>

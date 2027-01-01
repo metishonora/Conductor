@@ -23,9 +23,10 @@ const REVIEW = 6;
 function steps(d, row, mine) {
   const { t, group, note, fault } = row;
   const own = mine.filter((x) => x.t.id === t.id);
+  const checking = own[0]?.kind === 'verify';
   const aboutReview = own.length > 0 && ['finding', 'review'].includes(own[0].kind);
   const waits = note === '차례 기다림';
-  const finished = aboutReview || t.state === 'done';
+  const finished = aboutReview || checking || t.state === 'done';
   const list = { [t.stage]: finished ? 'done' : fault ? 'ask bad' : waits ? 'todo' : marks[group] };
   const r = finished && t.role === 'implementation' && t.stage !== REVIEW && reviewOf(d, t);
   if (r)
@@ -36,7 +37,35 @@ function steps(d, row, mine) {
         : r.stale
           ? 'todo'
           : 'done';
-  return list;
+  const named = Object.keys(list).map((n) => [d.stages[n - 1], list[n]]);
+  if (finished || t.state === 'test_failed') named.push(...checkSteps(d, t));
+  return named;
+}
+/** The connected checks after the result. The board test appears only where SIL cannot tell. */
+function checkSteps(d, t) {
+  const { next, records = [], armed } = t.checks || {};
+  if (!armed) return [];
+  const auto = t.history[0]?.auto || {};
+  const tc = records.findLast((r) => r.kind === 'tc' && r.state === 'done');
+  const at = (kinds, done) =>
+    next && kinds.includes(next.kind || next.do)
+      ? next.busy
+        ? 'run'
+        : next.do
+          ? 'todo'
+          : 'ask' + (['failed', 'error'].includes(next.turn) ? ' bad' : '')
+      : done
+        ? 'done'
+        : 'todo';
+  const has = (k) => d.connected.includes(k);
+  return [
+    has('tc') && ['TC', at(['tc'], tc)],
+    (has('sil') || has('build')) && [
+      has('sil') ? 'SIL' : '빌드',
+      at(['build', 'sil'], auto[has('sil') ? 'sil' : 'build'] === 'passed'),
+    ],
+    has('t32') && tc?.left.length > 0 && ['T32', at(['plan', 't32'], auto.t32 === 'passed')],
+  ].filter(Boolean);
 }
 const words = {
   ask: '확인 필요',
@@ -100,7 +129,6 @@ function Rows({ rows }) {
       {rows.map((row) => {
         const { t, group, note, fault } = row;
         const at = steps(d, row, mine);
-        const filled = Object.keys(at).map(Number);
         const run = t.history[0]?.state === 'running' && t.history[0];
         const old = d.release && releaseOf(d, t) !== d.release && releaseOf(d, t);
         return (
@@ -114,10 +142,10 @@ function Rows({ rows }) {
                 </small>
               </span>
               <span className="steps">
-                {filled.map((n) => (
-                  <span key={n}>
-                    <i className={'dot ' + at[n]} role="img" aria-label={words[at[n]]} />
-                    {d.stages[n - 1]}
+                {at.map(([name, mark]) => (
+                  <span key={name}>
+                    <i className={'dot ' + mark} role="img" aria-label={words[mark]} />
+                    {name}
                   </span>
                 ))}
               </span>
@@ -138,7 +166,7 @@ export function Board() {
     .filter((r) => !r.past)
     .sort((a, b) => b.group - a.group);
   const count = (i) => rows.filter((r) => r.group === i).length;
-  const unverified = rows.filter((r) => r.group === 4 && r.note === '검증 전').length;
+  const unverified = rows.filter((r) => r.unsure).length;
   return (
     <div className="scroll">
       <div className="column wideColumn">

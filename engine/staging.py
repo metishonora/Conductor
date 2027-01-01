@@ -104,8 +104,9 @@ def extras(stage, task):
     found = []
     for item in folder.rglob("*"):
         safe(item)
-        if not item.is_dir() and item.relative_to(folder).as_posix() not in allowed:
-            found.append(item.relative_to(folder).as_posix())
+        name = item.relative_to(folder).as_posix()
+        if not item.is_dir() and name not in allowed and not name.startswith("_reference/"):
+            found.append(name)
     return sorted(found)
 
 

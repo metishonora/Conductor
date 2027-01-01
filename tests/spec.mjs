@@ -141,7 +141,8 @@ const flow = scene(
 );
 
 // Code that a run changed can be read afterwards.
-const code = scene(async ({ p, shot }) => {
+const code = scene(async ({ p, shot, root }) => {
+  await writeFile(join(root, 'connect.toml'), ''); // Nothing runs by itself, so the person writes it down.
   await p.locator('.side .home').filter({ hasText: 'Light' }).click();
   await p.locator('.tree button').filter({ hasText: 'LightCtrl' }).click();
   await p.getByRole('button', { name: '고치게 하기' }).click();

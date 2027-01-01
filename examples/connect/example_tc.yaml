@@ -1,0 +1,4 @@
+- id: TC_Sample_01
+  requirement: RX-001
+  title: 기준값에서 상태가 바뀌는지 확인
+  expected: '잠김'

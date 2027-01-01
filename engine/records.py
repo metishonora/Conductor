@@ -270,8 +270,12 @@ def status(root, b, ds, task):
 
 def verdict(run):
     """What is known about the result. What the person checked outranks what an agent reported."""
+    from .verify import verdict as judged
+
     found = [(run.get("checked") or {}).get(k) for k in CHECKS]
-    return "failed" if "failed" in found else "passed" if "passed" in found else run["verification"]
+    if any(found):
+        return "failed" if "failed" in found else "passed"
+    return judged(run.get("auto") or {}) or run["verification"]
 
 
 def check(root, b, ds, task, body):
@@ -496,6 +500,16 @@ def load(root):
         require(r["verification"] in ("unverified", "passed", "failed"), "알 수 없는 검증 상태입니다.")
         if "checked" in r:
             validate_check(r)
+        if "auto" in r:
+            left = r["auto"].get("left", 0)
+            require(
+                r["role"] == "implementation"
+                and set(r["auto"]) <= {"build", "sil", "t32", "left"}
+                and all(v in ("passed", "failed") for k, v in r["auto"].items() if k != "left")
+                and type(left) is int
+                and left >= 0,
+                "자동 검증 결과의 형식을 확인하세요.",
+            )
         require(
             isinstance(r["requested"], dict)
             and all(label(r["requested"][k]) for k in ("model", "effort", "driver", "alias")),
@@ -543,9 +557,11 @@ def load(root):
         by_id[r["id"]] = r
     from .basis import check_board
     from .tickets import validate
+    from .verify import validate as validate_checks
 
     check_board(b, ds)
     validate(b)
+    validate_checks(b)
     return b, ds
 
 

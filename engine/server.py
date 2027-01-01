@@ -117,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/diff",
             "/api/study",
             "/api/trace",
+            "/api/verify",
         ):
             return self.send(404, {"error": "등록되지 않은 주소입니다."})
         lengths = self.headers.get_all("Content-Length", [])
@@ -144,6 +145,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, self.server.desk.study(body))
             if self.path == "/api/trace":
                 return self.send(200, self.server.desk.trace(body))
+            if self.path == "/api/verify":
+                return self.send(200, self.server.desk.verification(body))
             if self.path == "/api/page":
                 return self.send(200, self.server.desk.page(body))
             if self.path == "/api/diff":

@@ -12,9 +12,11 @@ from . import (
     areas,
     basis,
     guides,
+    links,
     progress,
     publication,
     reviews,
+    sources,
     specs,
     staging,
     tickets,
@@ -217,6 +219,15 @@ def outside_scope(root, task):
     return digest(entries)
 
 
+def refer(root, settings, task, place):
+    """Databases of this document and version, as text beside the code."""
+    if not links.load(root).get("references"):
+        return []
+    with transaction(root) as (b, _):
+        pass  # The lock is not kept, because reading a PDF can take minutes.
+    return sources.provide(root, b, task, place, settings.pdf)
+
+
 def dispatch(root, settings, mode, run, packet, previous, simulation):
     with ExitStack() as stack:
         stage = None
@@ -226,7 +237,11 @@ def dispatch(root, settings, mode, run, packet, previous, simulation):
             )
             if isolated and run["role"] != "review":
                 stage = stack.enter_context(staging.prepare(root, run, packet["task"]))
-                run = dict(run, _cwd=stage / "work" / run["module"])
+                place = stage / "work" / run["module"]
+                run = dict(run, _cwd=place)
+                told = refer(root, settings, packet["task"], place)
+                if told:
+                    packet = {**packet, "references": told}
             result = agents.call(root, settings, mode, run, packet, previous, simulation)
             error = None
         except Problem as exc:
@@ -245,6 +260,7 @@ def finish(root, run, result, error, stage, previous):
         if row["role"] != "review":
             task = next(t for t in b["tasks"] if t["id"] == row["task"])
             if stage:
+                sources.remove(stage / "work" / task["module"])
                 staging.capture(root, row, task, stage)
             try:
                 if stage:

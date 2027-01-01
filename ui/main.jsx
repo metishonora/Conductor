@@ -28,6 +28,7 @@ import { Thread } from './thread.jsx';
 import { Board } from './board.jsx';
 import { Changes } from './changes.jsx';
 import { Roles } from './roles.jsx';
+import { Links } from './verify.jsx';
 import Dialogs from './dialogs.jsx';
 import { useAlerts, AlertSwitch } from './alerts.jsx';
 
@@ -153,6 +154,11 @@ function Sidebar() {
             역할과 지침
           </button>
         )}
+        {interactive && (
+          <button aria-current={here('~links')} onClick={() => go('~links')}>
+            사내 환경 연결
+          </button>
+        )}
         <button onClick={() => open('decisions')}>결정</button>
         {interactive && <button onClick={() => open('plan', { area })}>작업 직접 추가</button>}
         <AlertSwitch />
@@ -186,7 +192,7 @@ function App() {
   const asked = hash.startsWith('~') ? hash.slice(1) : hash;
   const page = task
     ? task.id
-    : hash === '~board' || (hash === '~roles' && interactive)
+    : hash === '~board' || (['~roles', '~links'].includes(hash) && interactive)
       ? hash
       : leads.includes(asked)
         ? areaPage(asked)
@@ -200,7 +206,10 @@ function App() {
   useEffect(() => {
     if (leads.includes(lead)) stay(lead);
   }, [lead]);
-  const title = task?.module || { '~board': '현황', '~roles': '역할과 지침' }[page] || areaName(d, lead);
+  const title =
+    task?.module ||
+    { '~board': '현황', '~roles': '역할과 지침', '~links': '사내 환경 연결' }[page] ||
+    areaName(d, lead);
   const mine = useMemo(() => turns(d, skipped), [d, skipped]);
   const inbox = useMemo(() => distinctTurns(mine), [mine]);
 
@@ -264,6 +273,7 @@ function App() {
   const lively =
     active(d).length ||
     waiting(d).length ||
+    d.tasks.some((t) => t.checks?.next?.busy || t.checks?.next?.do) ||
     d.messages?.some((m) => ['queued', 'running'].includes(m.state));
   useEffect(() => {
     if (!interactive || off) return;
@@ -433,6 +443,8 @@ function App() {
             <Board />
           ) : page === '~roles' ? (
             <Roles />
+          ) : page === '~links' ? (
+            <Links />
           ) : changes ? (
             <Changes key={page} area={lead} />
           ) : (

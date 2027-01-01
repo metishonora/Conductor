@@ -30,6 +30,11 @@ GUARD = [
             "DECISIONS.md",
             "sessions.json",
             "config.toml",
+            "connect.toml",
+            "connect/**",
+            "checks/**",
+            "tests/**",
+            "t32/**",
             "CLAUDE.md",
         )
     ),
@@ -48,7 +53,8 @@ def parser():
     create.add_argument("--zsh", action="store_true", help="Zsh의 codex·claude·agy 별칭 또는 함수 사용")
     create.add_argument("--sample", action="store_true", help="F01 시험 작업과 합성 코드만 준비")
     commands.add_parser("doctor", help="Zsh 입출력과 CLI 도움말 점검 (모델 요청 없음)")
-    commands.add_parser("connect", help="사내 사양 폴더 연결 안내와 점검. 사내 AI가 실행")
+    connect = commands.add_parser("connect", help="사내 자료와 스크립트 연결 안내와 점검. 사내 AI가 실행")
+    connect.add_argument("--try", dest="trial", choices=links.SCRIPTS, help="연결한 스크립트를 한 번 돌려 결과 형식 확인")
     commands.add_parser("demo", help="모의 작업 두 건과 독립 리뷰 실행")
     serve = commands.add_parser("serve", help="내 PC에서 대화와 실행 제어 화면 열기")
     serve.add_argument("--port", type=int, help="기본 8765, 사용 중이면 빈 포트 자동 선택. 0은 빈 포트")
@@ -119,6 +125,8 @@ def prepare(root, args):
         sample(root, demo)
     if demo:
         shutil.copytree(BASE / "examples/specs", root / "specs", dirs_exist_ok=True)
+        shutil.copytree(BASE / "examples/connect", root / links.FOLDER, dirs_exist_ok=True)
+        (root / links.FOLDER / links.FILE).replace(root / links.FILE)
         with records.transaction(root) as (b, ds):
             b["release"] = "2.3"
             b["areas"] = [{"id": "A01", "title": "Light"}, {"id": "A02", "title": "Body"}]
@@ -207,7 +215,7 @@ def main(argv=None):
         cmd = exe + ["--model", request["model"], "--effort", request["effort"], *GUARD]
         return subprocess.call(native_argv(cmd), cwd=root)
     elif action == "connect":
-        return links.command(root)
+        return links.command(root, args.trial)
     elif action in {"plan", "decide"}:
         with records.transaction(root) as (b, ds):
             if action == "plan":

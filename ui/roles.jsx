@@ -3,11 +3,13 @@ import { useApp, Button, ProfilePicker, roles } from './common.jsx';
 
 const tabs = { common: '모든 역할', ...roles };
 const about = {
-  common: '다섯 역할 모두에게 먼저 전달돼요. 답하는 방식처럼 늘 지켜야 할 것만 적으세요.',
+  common: '모든 역할에 먼저 전달돼요. 답하는 방식처럼 늘 지켜야 할 것만 적으세요.',
   coordinator: '대화에 답하고, 일을 스레드로 나누고, 스레드마다 지시를 써요. 파일은 고치지 못해요.',
   analysis: '사양을 읽고 정리해요. 파일을 고치지 않는 스레드가 써요.',
   implementation: '코드를 고치는 스레드가 써요. 빌드나 검증 명령도 여기에 적으세요.',
   review: '구현이 끝나면 새 세션에서 코드만 보고 검토해요. 이전 대화는 전달되지 않아요.',
+  verification:
+    '사양만 보고 SIL TC와 T32 시나리오를 써요. 구현 코드는 전달되지 않아요. 사내 TC 지침은 연결한 문서에서 읽어요.',
   summary: '결과를 읽기 좋게 줄여요. 파일을 고치지 않는 스레드가 써요.',
 };
 const LONG = 2500;

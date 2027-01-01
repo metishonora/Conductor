@@ -8,6 +8,7 @@ export const roles = {
   analysis: '사양 분석',
   implementation: '설계 및 구현',
   review: '코드 리뷰',
+  verification: 'TC 작성',
   summary: '요약',
 };
 export const labels = { low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' };
@@ -27,6 +28,38 @@ export const wording = (id, quote) => {
     : quote;
 };
 const checks = { build: '빌드', sil: 'SIL' };
+/** Whether the connected scripts, or the person, confirmed this result. */
+const confirmed = (r) =>
+  r?.checked
+    ? checkedNote(r) === '검증 통과'
+    : r?.auto
+      ? r.auto.sil === 'passed' && !r.auto.left
+      : r?.verification === 'passed';
+const verifiedNote = (r) =>
+  checkedNote(r) ||
+  (confirmed(r)
+    ? r.auto
+      ? '검증 통과'
+      : ''
+    : r?.auto?.left && r.auto.sil !== 'failed'
+      ? '남은 확인 ' + r.auto.left + '건'
+      : '검증 전');
+export const steps = {
+  tc: 'TC 작성',
+  build: '빌드',
+  sil: 'SIL',
+  plan: 'T32 시나리오',
+  t32: 'T32',
+};
+const needs = {
+  failed: (k) => steps[k] + ' 실패',
+  error: (k) => steps[k] + ' 확인 필요',
+  stopped: () => '검증 멈춤',
+  held: () => '검증 멈춤',
+  blocked: (k) => (k === 'tc' ? 'TC 확인 필요' : '시나리오 확인 필요'),
+  allow: () => '스크립트 확인',
+  equip: () => '장비 연결 필요',
+};
 const results = { passed: '통과', failed: '실패' };
 /** What the person confirmed outside Conductor, such as '빌드 통과, SIL 실패'. */
 export const checkedWords = (r) =>
@@ -130,6 +163,7 @@ const asks = {
   missing: [1, '파일 없음'],
   unreadable: [1, '기록 오류'],
   changed: [2, '다시 확인'],
+  verify: [1, '검증'],
   review: [3, '리뷰 실패'],
   finding: [4, '리뷰 지적'],
 };
@@ -146,8 +180,18 @@ export function turns(d, skipped = []) {
   for (const t of d.tasks) {
     const s = current(d, t);
     if (s === 'running' || s === 'queued') continue;
+    const next = ['done', 'test_failed'].includes(s) && t.checks?.next;
+    if (next?.turn)
+      add('verify', t, {
+        next,
+        label: needs[next.turn](next.kind),
+        fault: ['failed', 'error'].includes(next.turn),
+        // Mending a finding changes the code, so the board waits until the review is settled.
+        rank: next.turn === 'equip' ? 6 : 1,
+        key: [t.id, next.turn, next.kind, next.record || next.seal || next.code].join(':'),
+      });
     if (s !== 'question' && t.history[0]?.draft?.state === 'available') add('draft', t);
-    else if (asks[s]) add(s, t);
+    else if (asks[s] && !(s === 'test_failed' && next)) add(s, t);
     if (s !== 'done') continue;
     for (const r of freshReviews(d).filter((r) => covers(r, t) && r.state !== 'running')) {
       if (!r.report) add('review', t, { r, key: r.id });
@@ -170,7 +214,11 @@ export function turns(d, skipped = []) {
 // A shared question needs one answer, even though every affected thread waits for it.
 export function distinctTurns(list) {
   const seen = new Set();
-  return list.filter(({ kind, t }) => {
+  return list.filter(({ kind, t, next }) => {
+    if (next?.turn === 'allow') {
+      const key = next.kind + ':' + next.seal;
+      return !seen.has(key) && seen.add(key);
+    }
     if (kind !== 'question' || !t.pendingQuestions?.length) return true;
     const key = t.basis.study + ':' + t.pendingQuestions[0];
     if (seen.has(key)) return false;
@@ -314,27 +362,35 @@ export const groups = ['내 차례', '진행 중', '시작 전', '멈춤', '끝�
 export function standing(d, t, mine) {
   const s = current(d, t),
     own = mine.filter((x) => x.t.id === t.id);
+  const checking = ['done', 'test_failed'].includes(s) && t.checks?.next;
+  const moving = checking && (checking.busy || checking.do);
   const group = own.length
     ? 0
-    : s === 'running' || s === 'queued' || (s === 'done' && reviewing(d, t))
+    : moving
       ? 1
-      : s === 'done'
-        ? 4
-        : s === 'stopped'
-          ? 3
-          : 2;
+      : s === 'running' || s === 'queued' || (s === 'done' && reviewing(d, t))
+        ? 1
+        : s === 'done'
+          ? 4
+          : s === 'stopped'
+            ? 3
+            : 2;
   const note = own.length
     ? own[0].kind === 'finding'
       ? '지적 ' + own.length + '건'
       : own[0].label
-    : s === 'queued'
+    : s === 'queued' || (moving && checking.do)
       ? '차례 기다림'
-      : group === 1 && s === 'done'
-        ? '리뷰 중'
-        : group === 4 && t.role === 'implementation'
-          ? checkedNote(t.history[0]) || (t.history[0]?.verification !== 'passed' ? '검증 전' : '')
-          : '';
+      : moving
+        ? steps[checking.kind] + ' 중'
+        : group === 1 && s === 'done'
+          ? '리뷰 중'
+          : group === 4 && t.role === 'implementation'
+            ? verifiedNote(t.history[0])
+            : '';
   const past = group === 4 && !!d.release && releaseOf(d, t) !== d.release;
-  return { t, group, note, past, fault: own.length > 0 && faults.includes(own[0].kind) };
+  const fault = own.length > 0 && (own[0].fault || faults.includes(own[0].kind));
+  const unsure = group === 4 && t.role === 'implementation' && !confirmed(t.history[0]);
+  return { t, group, note, past, fault, unsure };
 }
 export const withModel = (v) => modelName(v) + (v ? ' ' + (labels[v.effort] || v.effort) : '');

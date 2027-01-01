@@ -64,6 +64,9 @@ effort = "medium"
 [roles.review]
 effort = "high"
 
+[roles.verification]
+effort = "high"
+
 [roles.summary]
 effort = "low"
 

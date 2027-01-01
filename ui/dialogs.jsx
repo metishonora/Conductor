@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check } from './check.jsx';
+import { Script, Cases, Result, Mend } from './verify.jsx';
 import { Plan, Draft, DiscardPlan, Changed } from './planning.jsx';
 import {
   useApp,
@@ -255,6 +256,10 @@ export default function Dialogs() {
     answer: Answer,
     requirement: RequirementView,
     check: Check,
+    script: Script,
+    cases: Cases,
+    result: Result,
+    mend: Mend,
     decisions: Decisions,
     area: Area,
     release: Release,

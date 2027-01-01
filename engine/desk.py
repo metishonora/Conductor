@@ -24,6 +24,7 @@ from . import (
     study,
     tickets,
     traceability,
+    verify,
 )
 from .common import (
     ROLES,
@@ -123,6 +124,8 @@ class Desk:
         self.warning = ""
         self.reader = pdf.Reader()
 
+    idle = 0.75
+
     def start(self):
         try:
             require((self.root / "BOARD.md").is_file(), "먼저 작업 공간을 준비하세요.")
@@ -147,6 +150,7 @@ class Desk:
                             job["review_tasks"],
                         )
                 d["paused"] = bool(tickets.waiting(b))
+                verify.recover(root=self.root, b=b)
                 for m in d["messages"]:
                     if m["state"] in ("queued", "running"):
                         m.update(
@@ -154,7 +158,7 @@ class Desk:
                             text="이전 대화가 중단됐어요. 필요하면 다시 질문하세요.",
                         )
                 records.save(self.root, b)
-            for work in (self.work, self.work, self.talk):
+            for work in (self.work, self.work, self.talk, self.write, self.check):
                 thread = threading.Thread(target=self.loop, args=(work,), daemon=True)
                 thread.start()
                 self.threads.append(thread)
@@ -181,6 +185,9 @@ class Desk:
                 d["paused"] = True
                 for r in runner.active(b):
                     if r.get("ticket"):
+                        atomic(stop_file(self.root, r["id"]), "stop\n")
+                for r in verify.rows(b):
+                    if r["state"] == "running":
                         atomic(stop_file(self.root, r["id"]), "stop\n")
                 for m in d["messages"]:
                     if m["state"] in ("running", "queued"):
@@ -242,7 +249,11 @@ class Desk:
                 profiles=profiles,
                 settingsVersion=digest(profiles),
                 workspace=digest([b["project"], b["created"]])[:16],
-                stopping=[r["id"] for r in runner.active(b) if stop_file(self.root, r["id"]).exists()],
+                stopping=[
+                    r["id"]
+                    for r in [*runner.active(b), *(v for v in verify.rows(b) if v["state"] == "running")]
+                    if stop_file(self.root, r["id"]).exists()
+                ],
             )
             try:
                 model["guides"] = guides.summary(self.root, [a["id"] for a in areas.book(b)])
@@ -271,7 +282,13 @@ class Desk:
             if row["key"] == "coordinator":
                 row["fixed"] = coordinator.POLICY.strip()
             else:
-                row["fixed"] = agents.fixed(row["key"]) if row["key"] in ROLES else ""
+                row["fixed"] = (
+                    "\n\n".join(verify.RULES.values())
+                    if row["key"] == verify.ROLE
+                    else agents.fixed(row["key"])
+                    if row["key"] in ROLES
+                    else ""
+                )
         return {"limit": guides.LIMIT, "guides": rows}
 
     def spec_area(self, body, extra=()):
@@ -334,6 +351,9 @@ class Desk:
         require(isinstance(body, dict) and set(body) == {"run"}, "비교할 실행 번호를 확인하세요.")
         return drafts.changes(self.root, body["run"])
 
+    def verification(self, body):
+        return verify.read(self.root, body)
+
     def trace(self, body):
         return traceability.read(self.root, body)
 
@@ -380,7 +400,7 @@ class Desk:
                 drafts.discard(root, b, ds, body.get("run"), body.get("stamp"))
                 return "보관한 변경본을 삭제했어요."
             t = drafts.apply(root, b, ds, body.get("run"), body.get("stamp"))
-            self.followup(b, ds, t["feature"], t["module"])
+            self.followup(b, ds, t["feature"], t["module"], done=t)
             return "변경본을 적용했어요. 검증은 별도로 필요해요."
         if action == "settings":
             settings = Settings(root)
@@ -423,7 +443,8 @@ class Desk:
             return "대기 요청을 취소했어요."
         if action == "stop":
             rid = tag(body.get("run"))
-            row = next((r for r in runner.active(b) if r["id"] == rid), None)
+            running = [*runner.active(b), *(v for v in verify.rows(b) if v["state"] == "running")]
+            row = next((r for r in running if r["id"] == rid), None)
             if not row:
                 row = next(
                     (
@@ -495,6 +516,18 @@ class Desk:
                 ids,
             )
             return f"{key} 결정을 저장했어요."
+        if action == "verify":
+            require(len(tasks) == 1, "한 번에 한 작업을 선택하세요.")
+            order = verify.decide(root, b, ds, tasks[0], body)
+            if not order:
+                return "검증을 이어서 해요."
+            body = {
+                **{k: body[k] for k in ("tasks", "stamps")},
+                "action": "run",
+                "stamps": {tasks[0]["id"]: tickets.stamp(root, b, ds, tasks[0])},
+                "instruction": order,
+            }
+            action = "run"
         if action == "check":
             require(len(tasks) == 1, "한 번에 한 작업을 선택하세요.")
             records.check(root, b, ds, tasks[0], body)
@@ -503,7 +536,7 @@ class Desk:
             require(len(tasks) == 1, "한 번에 한 작업을 확정하세요.")
             t = tasks[0]
             runner.acknowledge(root, b, ds, t, stamps[t["id"]])
-            self.followup(b, ds, t["feature"], t["module"])
+            self.followup(b, ds, t["feature"], t["module"], done=t)
             return "수정본을 확정했어요. 검증은 별도로 필요해요."
         if action == "review":
             require(all(t["role"] == "implementation" for t in tasks), "구현 작업을 선택하세요.")
@@ -571,8 +604,11 @@ class Desk:
         )
         return f"{len(tasks)}개 작업을 요청했어요."
 
-    def followup(self, b, ds, feature, module):
+    def followup(self, b, ds, feature, module, *, done=None):
+        """After a result: a review of the module, and every connected check of the task itself."""
         try:
+            if done:
+                verify.arm(self.root, b, done)
             tasks = reviews.groups(b["tasks"]).get((feature, module), [])
             if reviews.ready(self.root, b, ds, tasks):
                 return review_job(self.root, b, ds, tasks, self.live, automatic=True)
@@ -593,7 +629,7 @@ class Desk:
             except Exception:  # noqa: BLE001 - keep the UI responsive at the worker boundary
                 # Keep the console responsive if a workspace is temporarily unavailable.
                 self.warning = "작업 기록을 확인할 수 없어요. 파일을 복구하고 서버를 다시 열어주세요."
-            self.wake.wait(0.75)
+            self.wake.wait(self.idle)
             self.wake.clear()
 
     def models(self):
@@ -615,6 +651,11 @@ class Desk:
             used = {m for r in active + starting for m in r["modules"]}
             limits = {k: v.get("parallel", 2) for k, v in self.models().items()}
             busy = [r["requested"]["alias"] for r in active + starting]
+            busy += [
+                r["requested"]["alias"]
+                for r in verify.rows(b)
+                if r["state"] == "running" and r.get("requested")
+            ]
             busy += [
                 m["requested"]["alias"]
                 for m in tickets.book(b)["messages"]
@@ -715,10 +756,39 @@ class Desk:
                     )
                     coordinator.append(d, "system", text, affected, run=result["id"])
                     if result["state"] == "done" and result["role"] == "implementation":
-                        self.followup(b, ds, job["feature"], job["modules"][0])
+                        finished = next(t for t in b["tasks"] if t["id"] == tid)
+                        self.followup(b, ds, job["feature"], job["modules"][0], done=finished)
                 records.save(self.root, b)
             self.wake.set()
         return True
+
+    def write(self):
+        """Test cases and scenarios have a lane of their own, within the limit of each model."""
+        limits = {k: v.get("parallel", 2) for k, v in self.models().items()}
+
+        def busy(b, profile):
+            alias = profile["alias"]
+            used = [r["requested"]["alias"] for r in runner.active(b)]
+            used += [
+                m["requested"]["alias"]
+                for m in tickets.book(b)["messages"]
+                if m["state"] == "running" and m.get("requested")
+            ]
+            return used.count(alias) >= limits.get(alias, 2)
+
+        return self.verified(verify.WRITES, busy)
+
+    def check(self):
+        """One build, SIL run or board test at a time. They share this computer and its tools."""
+        return self.verified(verify.RUNS)
+
+    def verified(self, kinds, busy=lambda b, profile: False):
+        if self.closing.is_set():
+            return False
+        done = verify.work(self.root, self.live, kinds, busy, self.delay)
+        if done:
+            self.wake.set()
+        return done
 
     def talk(self):
         with records.transaction(self.root) as (b, ds):

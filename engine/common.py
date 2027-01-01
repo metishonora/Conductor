@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 BASE = Path(__file__).resolve().parents[1]
 STAGES = ("사양", "질의", "PUML", "TOML", "구현", "리뷰", "SIL", "실보드")
-ROLES = ("coordinator", "analysis", "implementation", "review", "summary")
+ROLES = ("coordinator", "analysis", "implementation", "review", "verification", "summary")
 LEVELS = ("Critical", "Major", "Minor")
 LIMIT = 512 * 1024
 

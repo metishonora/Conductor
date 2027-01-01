@@ -1,0 +1,20 @@
+# 연습용 연결입니다. 실제 도구와 장비는 쓰지 않습니다.
+[tc]
+guide = 'connect/tc_guide.md'
+examples = ['connect/example_tc.yaml']
+file = '{module}_tc.yaml'
+
+[build]
+script = 'connect/build.py'
+minutes = 5
+
+[sil]
+script = 'connect/sil.py'
+minutes = 5
+
+[t32]
+script = 'connect/t32.py'
+minutes = 5
+guide = 'connect/t32_guide.md'
+examples = ['connect/example.cmm']
+file = '{module}.cmm'
