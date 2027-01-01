@@ -36,7 +36,11 @@ import { Composer } from './coordinator.jsx';
 
 export const word = (r) =>
   r.state === 'done'
-    ? { passed: '검증 통과 보고', failed: '검증 실패', unverified: '끝남, 검증 전' }[r.verification]
+    ? {
+        passed: r.auto || r.checked ? '검증 통과' : '검증 통과 보고',
+        failed: '검증 실패',
+        unverified: '끝남, 검증 전',
+      }[r.verification]
     : {
         running: '실행 중',
         stopped: '멈춤',

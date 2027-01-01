@@ -269,13 +269,10 @@ def status(root, b, ds, task):
 
 
 def verdict(run):
-    """What is known about the result. What the person checked outranks what an agent reported."""
+    """Combine direct evidence for this run, retaining the original worker report separately."""
     from .verify import verdict as judged
 
-    found = [(run.get("checked") or {}).get(k) for k in CHECKS]
-    if any(found):
-        return "failed" if "failed" in found else "passed"
-    return judged(run.get("auto") or {}) or run["verification"]
+    return judged(run.get("auto") or {}, run.get("checked")) or run["verification"]
 
 
 def check(root, b, ds, task, body):
@@ -295,6 +292,10 @@ def check(root, b, ds, task, body):
         validate_check(row)
     else:
         row.pop("checked", None)
+    if row.get("auto", {}).get("t32") == "passed":
+        from .verify import settle
+
+        settle(b, task)
 
 
 def validate_check(row):
@@ -557,11 +558,12 @@ def load(root):
         by_id[r["id"]] = r
     from .basis import check_board
     from .tickets import validate
-    from .verify import validate as validate_checks
+    from .verify import restore_coverage, validate as validate_checks
 
     check_board(b, ds)
     validate(b)
     validate_checks(b)
+    restore_coverage(b)
     return b, ds
 
 

@@ -20,7 +20,7 @@ from .common import (
     snapshots,
     version,
 )
-from .records import current_decisions, get_report, paths, status
+from .records import current_decisions, get_report, paths, status, verdict
 
 
 @lru_cache(maxsize=2)
@@ -80,7 +80,6 @@ def public_run(root, row, model):
             "role",
             "resumed",
             "handoff_from",
-            "verification",
             "checked",
             "auto",
             "changed",
@@ -108,6 +107,7 @@ def public_run(root, row, model):
             "basis",
         )
     }
+    result["verification"] = verdict(row)
     if row.get("brief"):
         result["brief"] = {k: row["brief"][k] for k in ("goal", "accept", "source", "files", "context")}
     result["events"] = progress.read(root, row)

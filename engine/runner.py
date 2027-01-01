@@ -46,6 +46,7 @@ from .records import (
     sessions,
     status,
     transaction,
+    verdict,
     write_report,
 )
 from .settings import Settings
@@ -491,10 +492,13 @@ def run_one(
             if last:
                 packet["previous_run"] = {
                     k: last.get(k)
-                    for k in ("id", "state", "verification", "error", "changed", "decisions", "version")
+                    for k in ("id", "state", "error", "changed", "decisions", "version")
                 }
+                packet["previous_run"]["verification"] = verdict(last)
                 packet["previous_run"]["status"] = state
-                if last.get("checked"):  # The person built it or ran SIL. This outranks the report.
+                if last.get("auto"):
+                    packet["previous_run"]["auto"] = last["auto"]
+                if last.get("checked"):
                     packet["previous_run"]["user_check"] = last["checked"]
                 packet["handoff_from"] = prior["id"] if prior else None
             expected = tickets.stamp(root, b, ds, t, data) if ticket else None

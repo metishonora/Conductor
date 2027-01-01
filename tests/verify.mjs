@@ -1,8 +1,9 @@
 // From a finished result to test cases, a build, SIL and the board. Practice scripts, no equipment.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { scene, axe } from './browser.mjs';
+import { scene, axe, home } from './browser.mjs';
 
 await scene(async ({ p, shot, root }) => {
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -65,6 +66,25 @@ await scene(async ({ p, shot, root }) => {
   assert.match(await dialog.locator('.cases li').first().innerText(), /실패/);
   await button('닫기', dialog).click();
   await check('verify-failed');
+
+  // Record the build separately, as on a machine with only SIL connected.
+  const config = join(root, 'connect.toml');
+  const connected = await readFile(config, 'utf8');
+  const manual = async (label, result) => {
+    await button(label).click();
+    await dialog.getByRole('group', { name: '빌드' }).getByRole('radio', { name: result }).check();
+    await button('저장', dialog).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  await writeFile(config, connected.replace("script = 'connect/build.py'", "script = ''"));
+  await manual('빌드, SIL 결과 적기', '통과');
+  await p.reload();
+  await failed.waitFor();
+  await main.getByText('빌드 통과', { exact: true }).waitFor();
+  await main.getByText('(검증 실패)', { exact: true }).waitFor();
+  await check('verify-mixed');
+  await writeFile(config, connected);
+
   await button('TC 고치게 하기', failed).click();
   await button('맡기기', dialog).click();
   const kept = turn('TC 확인 필요');
@@ -98,5 +118,45 @@ await scene(async ({ p, shot, root }) => {
   await task('LightCtrl');
   await button('장비를 연결했어요, 시험 시작').click();
   await main.locator('.ran').filter({ hasText: 'TC 1건 모두 통과' }).waitFor({ timeout: 20000 });
+  await main.getByText('(검증 통과)', { exact: true }).waitFor();
+
+  // Reopen a legacy board whose T32 pass dropped an omitted requirement from the summary.
+  execFileSync(
+    process.env.PYTHON || 'python3',
+    [
+      '-BS',
+      '-c',
+      `
+import sys
+from pathlib import Path
+from engine import records, verify
+root = Path(sys.argv[1]).resolve()
+with records.transaction(root) as (b, _):
+    tc = next(r for r in verify.rows(b, "T02") if r["kind"] == "tc")
+    tc["missing"] = ["LIGHT-2"]
+    records.save(root, b)
+`,
+      root,
+    ],
+    { cwd: home },
+  );
+  await p.reload();
+  await main.getByText('TC가 없는 요구사항: LIGHT-2').waitFor();
+  const incomplete = turn('TC 작성 확인 필요');
+  await incomplete.getByText('LIGHT-2', { exact: true }).waitFor();
+  assert.equal(await main.getByText('(검증 통과)', { exact: true }).count(), 0);
+  await check('verify-missing');
+  await button('TC 작성 다시 실행', incomplete).click();
+  await equip.waitFor({ timeout: 30000 });
+  assert.equal(await main.locator('.ran').filter({ hasText: 'TC 1건 모두 통과' }).count(), 1);
+  await button('장비를 연결했어요, 시험 시작').click();
+  await main.getByText('(검증 통과)', { exact: true }).waitFor({ timeout: 20000 });
+
+  // A failed manual check still needs a turn after all connected steps ended.
+  await writeFile(config, connected.replace("script = 'connect/build.py'", "script = ''"));
+  await manual('빌드, SIL 결과 적기', '실패');
+  await turn('검증 실패').getByText('빌드 실패', { exact: true }).waitFor();
+  await manual('빌드, SIL 결과 고치기', '통과');
+  await main.getByText('(검증 통과)', { exact: true }).waitFor();
 });
 console.log('PASS: test cases, build and SIL after a result, and the board only on request');

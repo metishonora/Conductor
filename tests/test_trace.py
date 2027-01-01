@@ -14,6 +14,7 @@ from test_workflow import cli
 
 from engine import (
     agents,
+    coordinator,
     drafts,
     records,
     runner,
@@ -71,6 +72,31 @@ class TraceCases(unittest.TestCase):
 
     def test_end_to_end_and_concurrent_replacement(self):
         self.assertEqual(list(exercise(self.base / "회귀")), ["T1", "T2", "T3", "T4", "T5"])
+
+    def test_mixed_checks_reach_trace_coordinator_and_next_worker(self):
+        self.answer()
+        run = runner.run_one(self.root, "T02")
+        with records.transaction(self.root) as (b, ds):
+            task = b["tasks"][1]
+            records.latest(b, task)["auto"] = {"sil": "failed"}
+            records.check(self.root, b, ds, task, {"run": run["id"], "build": "passed"})
+            records.save(self.root, b)
+        for view in (self.query("impact", question="Q001"), self.query("trace", requirement="RX-030")):
+            text = trace_cli.describe(view)
+            self.assertIn(run["id"] + " · 작업 완료 · 검증 실패", text)
+            self.assertIn("자동 검증 · SIL 실패", text)
+            self.assertIn("직접 확인 · 빌드 통과", text)
+        self.desk.action({"action": "chat", "tasks": ["T02"], "area": "A01", "text": "현황", "nonce": "ask"})
+        b, ds = records.load(self.root)
+        packet = coordinator.context(self.root, b, ds, b["desk"]["messages"][-1])
+        self.assertEqual(packet["tasks"][0]["verification"], "failed")
+        self.assertIn("SIL 실패", coordinator.demo(packet)["reply"])
+        with patch.object(agents, "call", wraps=agents.call) as called:
+            runner.run_one(self.root, "T02", redo=True)
+        prior = called.call_args.args[4]["previous_run"]
+        self.assertEqual(prior["verification"], "failed")
+        self.assertEqual(prior["user_check"]["build"], "passed")
+        self.assertEqual(prior["auto"]["sil"], "failed")
 
     @unittest.skipUnless(shutil.which("node"), "Node runs local mock CLI processes only")
     def test_three_local_cli_contracts_resume_and_provider_handoff(self):

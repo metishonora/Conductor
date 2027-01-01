@@ -79,8 +79,9 @@ class VerifyTests(unittest.TestCase):
     def test_a_result_goes_all_the_way_and_the_board_waits_for_the_person(self):
         self.open()
         self.act("run", "T02")
-        self.allow("T02", "build")
+        self.until("T02", turn="allow", kind="build")
         self.assertEqual(self.kinds("T02"), [("tc", "done")])
+        self.allow("T02", "build")
         self.allow("T02", "sil")
         self.allow("T02", "t32")
         task, step = self.until("T02", turn="equip")
@@ -97,6 +98,125 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(records.verdict(records.latest(b, {"id": "T02"})), "passed")
         self.assertTrue((self.root / "tests/LightCtrl/LightCtrl_tc.yaml").is_file())
         self.assertTrue((self.root / "t32/LightCtrl/LightCtrl.cmm").is_file())
+
+    def test_board_pass_covers_only_the_requirements_sent_to_the_board(self):
+        # Simulate a writer overlooking a requirement, without changing the requested scope.
+        invoke = verify.process.invoke
+
+        def omit_one(argv, cwd, stdin, *args, **kwargs):
+            if "simulate.py" in str(argv) and "LIGHT-2" in stdin:
+                request = json.loads(stdin)
+                if request["simulation"].get("write") == "tc":
+                    request["packet"]["requirements"].remove("LIGHT-2")
+                    stdin = json.dumps(request)
+            return invoke(argv, cwd, stdin, *args, **kwargs)
+
+        self.open()
+        with mock.patch.object(verify, "asked", return_value=["LIGHT-1", "LIGHT-2"]), mock.patch.object(
+            verify.process, "invoke", omit_one
+        ):
+            self.act("run", "T02")
+            self.allow("T02", "build")
+        self.allow("T02", "sil")
+        self.allow("T02", "t32")
+        task, step = self.until("T02", turn="equip")
+        self.assertEqual(task["checks"]["records"][0]["missing"], ["LIGHT-2"])
+        self.assertEqual(task["history"][0]["auto"]["left"], 2)
+        self.act("verify", "T02", op="equip", kind="t32", record=step["record"])
+        task, step = self.until("T02", turn="error", kind="tc")
+        run = task["history"][0]
+        self.assertEqual(run["auto"]["t32"], "passed")
+        self.assertEqual(run["auto"].get("left"), 1)
+        self.assertEqual(records.verdict(run), "unverified")
+        self.act("check", "T02", run=run["id"], build="passed", sil="passed")
+        self.assertEqual(self.task("T02")["history"][0]["verification"], "unverified")
+        # A board saved by the older release omitted the count on a T32 pass.
+        with records.transaction(self.root) as (b, _):
+            records.latest(b, {"id": "T02"})["auto"].pop("left")
+            records.save(self.root, b)
+        restored = self.task("T02")["history"][0]
+        self.assertEqual(restored["auto"].get("left"), 1)
+        self.assertEqual(records.verdict(restored), "unverified")
+        with mock.patch.object(verify, "write", side_effect=Problem("일시적으로 작성할 수 없습니다.")):
+            self.act("verify", "T02", op="again", kind="tc", record=step["record"])
+            task, step = self.until("T02", turn="error", kind="tc")
+        self.assertEqual(task["history"][0]["auto"]["left"], 1)
+        self.assertEqual(task["history"][0]["verification"], "unverified")
+        with mock.patch.object(verify, "asked", return_value=["LIGHT-1", "LIGHT-2"]):
+            self.act("verify", "T02", op="again", kind="tc", record=step["record"])
+            task, new = self.until("T02", turn="equip")
+        self.assertEqual(task["checks"]["records"][-1]["kind"], "plan")
+        self.assertNotIn("t32", task["history"][0]["auto"])
+        self.assertEqual(task["history"][0]["verification"], "unverified")
+        self.act("verify", "T02", op="equip", kind="t32", record=new["record"])
+        task, _ = self.until("T02", end=True)
+        self.assertEqual(task["history"][0]["verification"], "passed")
+
+    def test_board_pass_does_not_stand_in_for_an_unconnected_sil(self):
+        config = self.root / links.FILE
+        atomic(config, read_text(config).replace("script = 'connect/sil.py'", "script = ''"))
+        self.open()
+        self.act("run", "T02")
+        self.allow("T02", "build")
+        self.allow("T02", "t32")
+        _, step = self.until("T02", turn="equip")
+        self.act("verify", "T02", op="equip", kind="t32", record=step["record"])
+        task, _ = self.until("T02", end=True)
+        run = task["history"][0]
+        self.assertEqual(run["auto"]["left"], 1)
+        self.assertEqual(run["verification"], "unverified")
+        self.act("check", "T02", run=run["id"], sil="passed")
+        self.assertEqual(self.task("T02")["history"][0]["verification"], "passed")
+        self.act("check", "T02", run=run["id"], sil="failed")
+        self.assertEqual(self.task("T02")["state"], "test_failed")
+        self.act("check", "T02", run=run["id"])
+        self.assertEqual(self.task("T02")["history"][0]["verification"], "unverified")
+
+    def test_manual_build_does_not_hide_a_failed_automatic_sil(self):
+        config = self.root / links.FILE
+        atomic(config, read_text(config).replace("script = 'connect/build.py'", "script = ''"))
+        self.open()
+        self.act("run", "T01")
+        self.allow("T01", "sil")
+        task, step = self.until("T01", turn="failed", kind="sil")
+        rid = task["history"][0]["id"]
+        for sil in (None, "passed"):
+            self.act("check", "T01", run=rid, build="passed", sil=sil)
+            task = self.task("T01")
+            self.assertEqual(task["state"], "test_failed")
+            self.assertEqual(task["checks"]["next"], step)
+            self.assertEqual(task["history"][0]["verification"], "failed")
+            self.assertEqual(task["history"][0]["report"]["verification"], "unverified")
+        # A broken retry produces no new test result, even if the manual form contains two passes.
+        with mock.patch.object(verify, "execute", side_effect=Problem("SIL 실행 오류")):
+            self.act("verify", "T01", op="again", kind="sil", record=step["record"])
+            task, step = self.until("T01", turn="error", kind="sil")
+        self.assertEqual(task["history"][0]["verification"], "failed")
+        self.act("check", "T01", run=rid)
+        self.assertEqual(self.task("T01")["state"], "test_failed")
+        # A subsequent successful run of the same cases does replace the failure.
+        script = self.root / "connect/sil.py"
+        atomic(script, read_text(script).replace("found = fault and fault[1] in code", "found = False"))
+        self.act("verify", "T01", op="again", kind="sil", record=step["record"])
+        self.allow("T01", "sil")
+        task, _ = self.until("T01", end=True)
+        self.assertEqual(task["history"][0]["verification"], "passed")
+        self.assertEqual(self.kinds("T01")[-3:], [("sil", "failed"), ("sil", "error"), ("sil", "passed")])
+
+    def test_combined_verdict_uses_all_checks_on_the_same_run(self):
+        for auto, checked, expected in (
+            ({"sil": "passed"}, {"build": "failed"}, "failed"),
+            ({"build": "failed"}, {"sil": "passed"}, "failed"),
+            ({"sil": "passed", "t32": "failed"}, {"sil": "passed"}, "failed"),
+            ({"sil": "passed", "left": 1}, {"build": "passed"}, "unverified"),
+            ({"build": "passed"}, {"sil": "passed"}, "passed"),
+            ({"sil": "passed"}, {"build": "passed"}, "passed"),
+            ({}, {"build": "passed"}, "unverified"),
+            ({"t32": "passed"}, {}, "passed"),
+        ):
+            with self.subTest(auto=auto, checked=checked):
+                row = {"verification": "unverified", "auto": auto, "checked": checked}
+                self.assertEqual(records.verdict(row), expected)
 
     def test_a_failure_waits_and_either_side_can_be_mended(self):
         self.open()
@@ -247,6 +367,10 @@ class VerifyTests(unittest.TestCase):
         case = {"id": "A", "requirement": "R1", "title": "t", "file": "tests/a.yaml"}
         good = {"state": "done", "summary": "s", "remaining": "없음", "cases": [case], "uncovered": []}
         verify.check_report(good, "tc", packet, {"a.yaml": "x"})
+        plan = {k: v for k, v in good.items() if k != "uncovered"}
+        plan.update(equipment="board", steps=["read"])
+        with self.assertRaisesRegex(Problem, "시나리오에 빠진 요구사항"):
+            verify.check_report(plan, "plan", packet, {"a.yaml": "x"})
         for change, files in (
             ({}, {}),
             ({"cases": [{**case, "requirement": "R9"}]}, {"a.yaml": "x"}),

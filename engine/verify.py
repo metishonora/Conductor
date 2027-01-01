@@ -116,6 +116,27 @@ def validate(b):
         )
 
 
+def restore_coverage(b):
+    """Older boards dropped all remaining work on T32 success. Follow that run's plan, even for reused TC."""
+    runs = [r for r in b["runs"] if r.get("auto", {}).get("t32") == "passed"]
+    if not runs:
+        return
+    checks = {r["id"]: r for r in rows(b)}
+    passed = {r["run"]: r for r in checks.values() if r["kind"] == "t32" and r["state"] == "passed"}
+    for run in runs:
+        board = passed.get(run["id"], {})
+        plan = checks.get(board.get("plan"), {})
+        tc = checks.get(plan.get("tc"), {})
+        require(
+            plan.get("kind") == "plan"
+            and tc.get("kind") == "tc"
+            and plan["state"] == tc["state"] == "done"
+            and board["task"] == plan["task"] == tc["task"] == run["task"],
+            "T32 시험의 시나리오와 TC 기록을 확인하세요.",
+        )
+        remaining(run["auto"], tc, run.get("checked"))
+
+
 def folder(root, key):
     return root / "checks" / tag(key)
 
@@ -226,7 +247,29 @@ def step(root, b, ds, task, data):
         if entry["held"]:
             return {"turn": "held", "kind": kind}
         return {"do": kind, **match}
+    if tc and tc["missing"]:
+        # Keep partial results, but offer a new TC pass instead of reusing this incomplete set forever.
+        return {
+            "turn": "error",
+            "kind": "tc",
+            "record": tc["id"],
+            "error": f"요구사항 {len(tc['missing'])}건에 TC와 제외 사유가 모두 빠졌어요.",
+        }
     return {"end": True}
+
+
+def remaining(auto, tc, checked):
+    """The board can cover only the items explicitly handed to it, never omissions or unrun SIL cases."""
+    left = len(tc["missing"])
+    if auto.get("t32") != "passed":
+        auto["left"] = left + len(tc["left"])
+        return
+    if not auto.get("sil") and (checked or {}).get("sil") != "passed":
+        left += tc["covered"]
+    if left:
+        auto["left"] = left
+    else:
+        auto.pop("left", None)
 
 
 def settle(b, task):
@@ -236,29 +279,38 @@ def settle(b, task):
     if not entry or not run or run["id"] != entry["run"]:
         return
     found = {}
-    tc, plan = last(b, task, entry, "tc"), last(b, task, entry, "plan")
-    for kind, source, link in (("build", None, ""), ("sil", tc, "tc"), ("t32", plan, "plan")):
-        row = last(b, task, entry, kind, run=run["id"])
-        if (
-            row
-            and row["state"] in ("passed", "failed")
-            and (not link or row.get(link) == (source and source["id"]))
-        ):
-            found[kind] = row["state"]
-    if tc and tc["state"] == "done" and found.get("t32") != "passed":
-        found["left"] = len(tc["left"]) + len(tc["missing"])
-    if any(k in found for k in RUNS):
+    tc = last(b, task, entry, "tc")
+    plan = last(b, task, entry, "plan", tc=tc["id"]) if tc else None
+    # Redo controls scheduling. Only a new result for the same inputs supersedes the previous verdict.
+    for row in rows(b, task["id"]):
+        kind = row["kind"]
+        if row["run"] != run["id"] or kind not in RUNS or row["state"] not in ("passed", "failed"):
+            continue
+        if kind == "sil" and row.get("tc") != (tc and tc["id"]):
+            continue
+        if kind == "t32" and (not plan or row.get("plan") != plan["id"]):
+            continue
+        found[kind] = row["state"]
+    if tc and tc["state"] == "done":
+        remaining(found, tc, run.get("checked"))
+    elif run.get("auto", {}).get("left"):
+        # Asking for a replacement (or failing to write it) resolves none of the previous gaps.
+        found["left"] = run["auto"]["left"]
+    if found.get("left") or any(k in found for k in RUNS):
         run["auto"] = found
     else:
         run.pop("auto", None)
 
 
-def verdict(auto):
-    """None when the scripts alone cannot tell."""
-    if any(auto.get(k) == "failed" for k in RUNS):
+def verdict(auto, checked=None):
+    """A pass in one step cannot clear a failure in another source or a gap in coverage."""
+    checked = checked or {}
+    if any(auto.get(k) == "failed" or checked.get(k) == "failed" for k in RUNS):
         return "failed"
-    if "passed" in (auto.get("sil"), auto.get("t32")):
-        return "unverified" if auto.get("left") else "passed"
+    if auto.get("left"):
+        return "unverified"
+    if "passed" in (auto.get("sil"), auto.get("t32"), checked.get("sil")):
+        return "passed"
     return None
 
 
@@ -484,6 +536,7 @@ def check_report(report, kind, packet, files):
         require(report["cases"] or report["uncovered"], "TC도 확인하지 못한 요구사항도 없습니다.")
     else:
         require(report["cases"], "시험이 없습니다.")
+        require({c["requirement"] for c in report["cases"]} == known, "시나리오에 빠진 요구사항이 있습니다.")
         label(report["equipment"], "준비할 것", 1000)
         require(isinstance(report["steps"], list) and 0 < len(report["steps"]) <= 60, "순서를 확인하세요.")
         for line in report["steps"]:
@@ -591,7 +644,6 @@ def write(root, settings, mode, key, kind, module, packet, b, task, data, delay)
         result["left"] = list(left.values())
         result["missing"] = [r for r in packet["requirements"] if r not in covered and r not in left]
     else:
-        require(covered == set(packet["requirements"]), "시나리오에 빠진 요구사항이 있습니다.")
         result.update(steps=report["steps"], equipment=report["equipment"])
     return result
 

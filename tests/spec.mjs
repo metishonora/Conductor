@@ -181,37 +181,41 @@ const code = scene(async ({ p, shot, root }) => {
   await p.locator('.mine').getByText('SIL 실패를 고쳐 주세요.').waitFor();
 });
 // An alert only for something new, only while the person looks elsewhere. The system popup is replaced.
-const alerts = scene(async ({ p }) => {
-  await p.evaluate(() => {
-    window.sent = [];
-    window.away = false;
-    document.hasFocus = () => !window.away;
-    window.Notification = class {
-      static permission = 'default';
-      static async requestPermission() {
-        return (this.permission = 'granted');
-      }
-      constructor(title) {
-        window.sent.push(title);
-        window.last = this;
-      }
-      close() {}
-    };
-  });
-  const sent = () => p.evaluate(() => window.sent);
-  await p.getByRole('button', { name: '알림 켜기' }).click();
-  await p.getByRole('button', { name: '알림 켜기' }).waitFor({ state: 'detached' });
-  assert.deepEqual(await sent(), []);
-  await p.locator('.side .home').filter({ hasText: 'Light' }).click();
-  await p.locator('.tree button').filter({ hasText: 'SignalRx' }).click();
-  await p.evaluate(() => (window.away = true));
-  await p.getByRole('button', { name: '고치게 하기' }).click();
-  await p.locator('.side').getByRole('button', { name: '현황' }).click();
-  await p.waitForFunction(() => window.sent.length, null, { timeout: 15000 });
-  assert.deepEqual(await sent(), ['SignalRx 보류됨']);
-  await p.evaluate(() => window.last.onclick());
-  await p.locator('h1').getByText('SignalRx').waitFor();
-});
+// AlertSwitch reads the initial permission on mount, before the first screen is visible.
+function mockNotifications() {
+  window.sent = [];
+  window.away = false;
+  document.hasFocus = () => !window.away;
+  window.Notification = class {
+    static permission = 'default';
+    static async requestPermission() {
+      return (this.permission = 'granted');
+    }
+    constructor(title) {
+      window.sent.push(title);
+      window.last = this;
+    }
+    close() {}
+  };
+}
+const alerts = scene(
+  async ({ p }) => {
+    const sent = () => p.evaluate(() => window.sent);
+    await p.getByRole('button', { name: '알림 켜기' }).click();
+    await p.getByRole('button', { name: '알림 켜기' }).waitFor({ state: 'detached' });
+    assert.deepEqual(await sent(), []);
+    await p.locator('.side .home').filter({ hasText: 'Light' }).click();
+    await p.locator('.tree button').filter({ hasText: 'SignalRx' }).click();
+    await p.evaluate(() => (window.away = true));
+    await p.getByRole('button', { name: '고치게 하기' }).click();
+    await p.locator('.side').getByRole('button', { name: '현황' }).click();
+    await p.waitForFunction(() => window.sent.length, null, { timeout: 15000 });
+    assert.deepEqual(await sent(), ['SignalRx 보류됨']);
+    await p.evaluate(() => window.last.onclick());
+    await p.locator('h1').getByText('SignalRx').waitFor();
+  },
+  { initScript: mockNotifications },
+);
 await Promise.all([flow, code, alerts]);
 console.log(
   'PASS: changes by module, set aside, answer first, assign, start the free one, shared answer, requirement history, changed answer, copied questions, changed code, own build and SIL result, alerts, 7 audits',

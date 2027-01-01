@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from . import records, requirements, study, traceability
+from . import links, records, requirements, study, traceability
 from .common import atomic, encode, relative, require, tag
 
 
@@ -148,18 +148,23 @@ def describe(view):
                 f"  {run['id']} · {STATES[run['state']]} · {verification[run['verification']]} · 결정 "
                 + (", ".join(run["decisions"]) or "없음")
             )
-            if run.get("checked"):
+            for field, title in (("auto", "자동 검증"), ("checked", "직접 확인")):
+                checks = run.get(field)
+                if not checks:
+                    continue
                 seen = {"passed": "통과", "failed": "실패"}
                 found = [
-                    f"{name} {seen[run['checked'][key]]}"
-                    for key, name in (("build", "빌드"), ("sil", "SIL"))
-                    if run["checked"][key]
+                    f"{links.NAMES[key]} {seen[checks[key]]}"
+                    for key in links.SCRIPTS
+                    if checks.get(key)
                 ]
-                result.append("  직접 확인 · " + ", ".join(found))
+                if checks.get("left"):
+                    found.append(f"남은 확인 {checks['left']}건")
+                result.append(f"  {title} · " + ", ".join(found))
             if run.get("changed"):
                 result.append("  변경 · " + ", ".join(run["changed"]))
             if run.get("report"):
-                result.append("  검증 · " + run["report"]["evidence"])
+                result.append("  작업자 보고 · " + run["report"]["evidence"])
             elif run.get("error"):
                 result.append("  " + run["error"])
         for review in t.get("reviews", []):

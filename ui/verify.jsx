@@ -270,6 +270,12 @@ export function CheckTurn({ t, next }) {
   return (
     <>
       <h2>{turn === 'stopped' ? name + '에서 멈췄어요.' : next.error || r.error}</h2>
+      {r?.missing?.length > 0 && (
+        <p className="basis">
+          {r.missing.slice(0, 5).join(', ')}
+          {r.missing.length > 5 && ' 외 ' + (r.missing.length - 5) + '건'}
+        </p>
+      )}
       {(next.code || r?.code) && <p className="basis">코드 {next.code || r.code}</p>}
       <div className="acts">
         {(r || turn === 'stopped') && (

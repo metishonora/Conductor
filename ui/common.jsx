@@ -28,22 +28,13 @@ export const wording = (id, quote) => {
     : quote;
 };
 const checks = { build: '빌드', sil: 'SIL' };
-/** Whether the connected scripts, or the person, confirmed this result. */
-const confirmed = (r) =>
-  r?.checked
-    ? checkedNote(r) === '검증 통과'
-    : r?.auto
-      ? r.auto.sil === 'passed' && !r.auto.left
-      : r?.verification === 'passed';
-const verifiedNote = (r) =>
-  checkedNote(r) ||
-  (confirmed(r)
-    ? r.auto
-      ? '검증 통과'
-      : ''
-    : r?.auto?.left && r.auto.sil !== 'failed'
-      ? '남은 확인 ' + r.auto.left + '건'
-      : '검증 전');
+/** The server combines automatic and manual checks. The original report stays in r.report. */
+const confirmed = (r) => r?.verification === 'passed';
+function verifiedNote(r) {
+  if (r?.auto?.left) return '남은 확인 ' + r.auto.left + '건';
+  if (confirmed(r)) return r.auto || r.checked ? '검증 통과' : '';
+  return checkedWords(r) || '검증 전';
+}
 export const steps = {
   tc: 'TC 작성',
   build: '빌드',
@@ -67,10 +58,6 @@ export const checkedWords = (r) =>
     .filter((k) => r?.checked?.[k])
     .map((k) => checks[k] + ' ' + results[r.checked[k]])
     .join(', ');
-
-/** The same in a list, where there is room for one thing. */
-const checkedNote = (r) =>
-  r?.checked?.build === 'passed' && r.checked.sil === 'passed' ? '검증 통과' : checkedWords(r);
 
 export const time = (v) =>
   v
@@ -191,7 +178,7 @@ export function turns(d, skipped = []) {
         key: [t.id, next.turn, next.kind, next.record || next.seal || next.code].join(':'),
       });
     if (s !== 'question' && t.history[0]?.draft?.state === 'available') add('draft', t);
-    else if (asks[s] && !(s === 'test_failed' && next)) add(s, t);
+    else if (asks[s] && !(s === 'test_failed' && next && !next.end)) add(s, t);
     if (s !== 'done') continue;
     for (const r of freshReviews(d).filter((r) => covers(r, t) && r.state !== 'running')) {
       if (!r.report) add('review', t, { r, key: r.id });

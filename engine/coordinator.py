@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from . import agents, areas, dashboard, launch, planning, records, specs, study, tickets
+from . import agents, areas, dashboard, launch, links, planning, specs, study, tickets
 from .common import Problem, encode, label, now, require
 from .process import failure, invoke, log_file, stop_file
 
@@ -20,6 +20,7 @@ CONTRACT = {
 POLICY = """Conductor의 읽기 전용 코디네이터다. 보이는 범위의 대화와 현황만 사용한다.
 reply는 결론부터 한국어 세 문장 이내로 쓴다. 보류 원인과 사용자가 결정할 일을 먼저 밝힌다.
 작업 목록을 그대로 반복하지 않는다. 지적이 없다는 이유로 검증 통과를 선언하지 않는다.
+검증 상태는 verification의 종합 판정을 따른다. auto는 자동 시험, checked는 직접 확인한 결과이고 auto.left는 남은 요구사항 수다.
 사용자가 질문하면 action은 none, tasks는 []로 둔다.
 area가 있으면 그 사양을 맡은 코디네이터다. 다른 사양의 작업은 보이지 않으므로 추측하지 말고 해당 코디네이터에게 묻도록 안내한다.
 spec_changes는 두 사양 버전을 프로그램으로 비교한 목록이다. old는 이전, new는 새 내용이고 번호는 n이다. ~~로 감싼 글자는 취소선으로 삭제된 사양이므로 유효한 요구사항으로 쓰지 않는다. kind가 struck이면 새 버전에서 취소선으로 삭제된 것이다. unsure_pages는 취소선을 확실히 읽지 못한 쪽이다. 그 쪽의 변경을 다루면 원본 확인이 필요하다고 말한다. 목록에 없는 변경을 지어내지 않는다. kind가 figure면 그 쪽의 그림이 바뀌었다는 사실만 안다. 내용을 추측하지 말고, 작업으로 나눌 때 그림에서 무엇이 바뀌었는지 question으로 묻는다. omitted가 0보다 크면 일부만 봤다고 밝힌다.
@@ -120,7 +121,8 @@ def context(root, b, ds, msg):
                 "state": "queued" if t["id"] in queued else t["state"],
                 "summary": report.get("summary", "")[:400],
                 "error": run.get("error"),
-                "verification": records.verdict(run) if run else None,
+                "verification": run.get("verification"),
+                "auto": run.get("auto"),
                 "checked": run.get("checked"),
                 "evidence": ((run.get("checked") or {}).get("note") or report.get("evidence", ""))[:360],
                 "remaining": report.get("remaining", "")[:360],
@@ -281,8 +283,13 @@ def demo(packet):
             if t["state"] == "test_failed"
             else t["error"] or ""
         )
+        auto = t.get("auto") or {}
+        if t["state"] == "test_failed":
+            failed = [links.NAMES[k] for k in links.SCRIPTS if auto.get(k) == "failed"]
+            if failed:
+                extra = ", ".join(failed) + " 실패"
         if t["state"] == "done" and t["verification"] == "unverified":
-            extra = "미검증"
+            extra = f"미검증 · 남은 확인 {auto['left']}건" if auto.get("left") else "미검증"
         name = t["module"] + (" · " + t["feature"] + "/" + t["id"] if repeated else "")
         lines.append(name + " · " + STATES[t["state"]] + (" — " + extra[:140] if extra else ""))
     return {

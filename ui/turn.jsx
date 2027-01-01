@@ -315,14 +315,16 @@ function Body({ turn }) {
     );
   if (kind === 'changed')
     return <Retry t={t} title="결정이 바뀌었어요." basis="바뀐 내용으로 다시 실행해야 결과가 맞아요." />;
-  if (kind === 'test_failed')
+  if (kind === 'test_failed') {
+    const manual = last?.checked?.build === 'failed' || last?.checked?.sil === 'failed';
     return (
       <Retry
         t={t}
-        title={last?.checked ? checkedWords(last) : '검증이 실패했어요.'}
-        basis={last?.checked ? last.checked.note : last?.report?.evidence}
+        title={manual ? checkedWords(last) : '검증이 실패했어요.'}
+        basis={manual ? last.checked.note : last?.report?.evidence}
       />
     );
+  }
   if (kind === 'blocked')
     return (
       <Retry

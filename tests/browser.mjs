@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -86,8 +86,9 @@ function prepare(root) {
     if (made.status) throw Error(made.stderr);
   }
 }
-export async function scene(work, { one = false, setup } = {}) {
-  const tmp = await mkdtemp(join(tmpdir(), 'conductor-21-'));
+export async function scene(work, { one = false, setup, initScript } = {}) {
+  // Python resolves the workspace before handing paths to the editor (e.g. /var on macOS).
+  const tmp = await mkdtemp(join(await realpath(tmpdir()), 'conductor-21-'));
   const root = join(tmp, '개인 모의 작업');
   let server, browser;
   try {
@@ -118,6 +119,7 @@ export async function scene(work, { one = false, setup } = {}) {
       });
       await p.screenshot({ path: join(home, 'test-results', name + '.png'), animations: 'disabled' });
     };
+    if (initScript) await p.addInitScript(initScript);
     await p.goto(server.url);
     await p
       .locator('h1')
